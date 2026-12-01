@@ -206,5 +206,12 @@ report_optimum_conditioning <- function(x_hat, pc, grad_fn = NULL,
 
     report_conditioning(H, which = "information", label = label,
                         param_names = pnm)
+    # Trailing blank line for output readability -- separates the MLE/MAP
+    # conditioning report from whatever the driver prints next. Placed here
+    # (after the report actually printed) rather than before a return, so the
+    # guarded no-op paths above do not emit a spurious blank line. Matches the
+    # single blank line the drivers already print after the MCMC convergence
+    # report.
+    cat("\n")
   }, error = function(e) invisible(NULL))
 }
