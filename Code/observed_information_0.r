@@ -98,10 +98,9 @@ obs_info_0 = function(p_cal,opt,imle=TRUE,t_cal=NULL)
       }
     }
     # Resolve the bound index sets: prefer p_cal's, else fall back to t_cal's
-    # (bounded-optimization transform params). Previously the dx loop below used
-    # p_cal$itheta0_bounds directly, ignoring this fallback; routing the shared
-    # helper through the resolved `itheta0_bounds` makes the t_cal fallback
-    # effective (and matches the bounded-optimization branch above).
+    # (bounded-optimization transform params). Routing the shared helper through
+    # the resolved `itheta0_bounds` makes the t_cal fallback effective in the
+    # dx loop below (and matches the bounded-optimization branch above).
     itheta0_bounds = vector("list",3)
     if( exists("itheta0_bounds",where=p_cal,inherits=FALSE) ){
       itheta0_bounds=p_cal$itheta0_bounds

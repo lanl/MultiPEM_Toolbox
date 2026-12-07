@@ -119,8 +119,8 @@ source(paste(gen_dir,"/calc_mle_0.r",sep=""))
 # Set seed for repeatability of analysis
 set.seed(1011)
 
-# Forward models + jacobians are reused from the calibration stage
-# (p_cal$h[[hh]]$f / $g); stage 2 no longer declares separate f0/g0.
+# Forward models and jacobians for the new-event source are reused from the
+# calibration stage (p_cal$h[[hh]]$f / $g).
 
 # Indicate if forward model gradients provided
 igrad = TRUE

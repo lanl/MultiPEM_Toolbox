@@ -30,8 +30,8 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
 
   # Standard deviation from a vector of variances (the diagonal of an
   # information-matrix inverse). An ill-conditioned MLE/MAP information matrix
-  # can yield negative or non-finite "variances"; taking sqrt() of those used to
-  # emit "NaNs produced" warnings. Instead we return NA for those entries (so the
+  # can yield negative or non-finite "variances", for which sqrt() would emit a
+  # "NaNs produced" warning. We return NA for those entries instead (so the
   # printed SE/CI shows NA rather than a spurious number) and note it once. See
   # the conditioning report (conditioning_report.r) for which directions are the
   # cause.
@@ -77,8 +77,8 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
       # Native event parameters (posterior draws). Source the canonical native
       # transform from est$post; fall back to the canonical row-wise transform
       # (tau then pc$transform -- the SAME formula used by the point branch, the
-      # forward model, and extract_estimates) when p_cal$est is absent. This
-      # unifies the old inlined both-sided-bounded formula onto pc$transform.
+      # forward model, and extract_estimates) when p_cal$est is absent, applying
+      # the both-sided-bounded transform via pc$transform.
       stheta0 = est_native(est, "theta0")
       if( is.null(stheta0) ){
         stheta0 = as.matrix(sfin[,1:pc$ntheta0])

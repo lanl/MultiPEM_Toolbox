@@ -49,7 +49,7 @@ ll_0 = function(x, pc)
       # Copy the named llpars fields into pm.
       list2env(pc$h[[hh]]$llpars, envir=pm)
     }
-    # Stage 2 reuses the stage-1 forward model "f" (not a separate "f0"): the
+    # Stage 2 uses the stage-1 forward model "f": the
     # fixed calibration coefficients are prepended to the forward-model argument
     # as c(beta_t, theta0) and the calibration-parameter block is disabled, which
     # is the convention info_likelihood_0.r / predict.r / the joint run already

@@ -7,7 +7,7 @@ local({
   suppressPackageStartupMessages(library(Matrix))
   source(file.path(tdir, "tryCatch.W.E.r"), local = TRUE)
   source(file.path(tdir, "transform.r"), local = TRUE)
-  source(file.path(tdir, "native_scale.r"), local = TRUE)   # theta0_bound_jacobian (used by obs_info_0 since the #66 de-inline)
+  source(file.path(tdir, "native_scale.r"), local = TRUE)   # theta0_bound_jacobian (used by obs_info_0)
   source(file.path(tdir, "observed_information_cal.r"), local = TRUE)
   source(file.path(tdir, "observed_information_0.r"), local = TRUE)
 

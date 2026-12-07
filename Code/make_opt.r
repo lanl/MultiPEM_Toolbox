@@ -6,8 +6,7 @@
 #                                                                      #
 # The block order and sizes come from param_blocks.r (the single       #
 # source of truth); make_opt() slices `xfin` by the index ranges that  #
-# oracle returns rather than re-deriving the offsets by hand. The      #
-# returned list structure is unchanged from the prior implementation.  #
+# oracle returns rather than re-deriving the offsets by hand.          #
 # param_blocks.r must be sourced before this file (the calc_* drivers  #
 # source it immediately prior).                                        #
 #                                                                      #
@@ -38,7 +37,7 @@ make_opt = function(xfin, pc)
     unlist(lapply(bs, function(b) xfin[b$idx]), use.names = FALSE)
   }
 
-  # list of parameter values (same elements / gating as the prior hand-rolled walk)
+  # list of parameter values (one named entry per parameter group, in layout order)
   opt = list()
 
   # new event inference parameters

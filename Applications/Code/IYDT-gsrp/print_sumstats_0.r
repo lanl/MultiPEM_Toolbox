@@ -68,8 +68,8 @@ print_ss_0 = function(xfin, pc, ci=NULL, levels=NULL)
     # Native event parameters (posterior draws). Source the canonical native
     # transform from est$post_0; fall back to the canonical row-wise transform
     # (tau then pc$transform -- the SAME formula used by the point branch, the
-    # forward model, and extract_estimates) when p_cal$est is absent. This
-    # unifies the old inlined both-sided-bounded formula onto pc$transform.
+    # forward model, and extract_estimates) when p_cal$est is absent, applying
+    # the both-sided-bounded transform via pc$transform.
     stheta0 = est_native(est, "theta0")
     if( is.null(stheta0) ){
       stheta0 = as.matrix(sfin[,1:pc$ntheta0])

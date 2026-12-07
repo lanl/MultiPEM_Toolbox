@@ -119,8 +119,8 @@ calc_mle_0 = function(p_cal,gdir,adir,nst=10,ncor=1,ci_lev=0.95,
   # USER SPECIFIED FIELDS
   #
 
-  # Forward model / jacobian names: stage 2 reuses the stage-1 p_cal$h[[hh]]$f /
-  # $g (set by calc_mle_cal / calc_mle); no separate f0/g0 names are stored.
+  # Forward model / jacobian names: stage 2 uses the stage-1 p_cal$h[[hh]]$f /
+  # $g (set by calc_mle_cal / calc_mle).
 
   #
   # END USER SPECIFIED FIELDS

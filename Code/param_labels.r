@@ -7,12 +7,11 @@
 # -- so the convergence (R-hat/ESS) and conditioning reports can point at the
 # exact parameter(s) affected instead of a bare coordinate number.
 #
-# make_param_labels() / make_param_labels_0() are now THIN WRAPPERS over
+# make_param_labels() / make_param_labels_0() are THIN WRAPPERS over
 # pb_labels() in param_blocks.r. param_blocks.r is THE single source of truth for
-# the parameter-vector block order and labels; this file no longer re-derives the
-# order by hand (that hand-synced duplication with print_sumstats/make_opt is
-# removed). param_blocks.r must be sourced before this file (the calc_* drivers
-# source it immediately prior).
+# the parameter-vector block order and labels; this file reads that order from
+# param_blocks.r rather than re-deriving it by hand. param_blocks.r must be
+# sourced before this file (the calc_* drivers source it immediately prior).
 #
 # Still PURE and non-erroring: pb_labels pads/truncates to the requested length
 # and never errors, so callers always get a usable, correctly-sized vector.

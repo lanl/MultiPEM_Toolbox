@@ -16,11 +16,11 @@
 #              extract_estimates.r
 #   - bayes  : TRUE for the Bayesian-only tail (FGSN, A) that lives beyond nmpars
 #
-# This is the SINGLE SOURCE OF TRUTH for the block order that was previously
-# re-derived by hand in make_opt.r, param_labels.r, nuts_diagnostics.r, the
-# nmpars formula in prepro*.r, the offset slicing in observed_information_*.r,
-# print_sumstats*.r, and the likelihood/prior/driver walkers. Every such consumer
-# reads index ranges / labels / native tags from here instead of re-deriving them.
+# This is the SINGLE SOURCE OF TRUTH for the block order used by make_opt.r,
+# param_labels.r, nuts_diagnostics.r, the nmpars formula in prepro*.r, the
+# offset slicing in observed_information_*.r, print_sumstats*.r, and the
+# likelihood/prior/driver walkers. Every such consumer reads index ranges /
+# labels / native tags from here instead of re-deriving them.
 #
 # The walk reproduces EXACTLY the order of make_opt() and make_param_labels()
 # (calibration layout) and make_param_labels_0() (event layout):

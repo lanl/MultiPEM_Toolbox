@@ -3,7 +3,7 @@
 # Unit/contract tests for native_scale.r. These pin the shared         #
 # native-scale constructors (chol_factor / cov_from_chol / obs_err_    #
 # native / vc_native) and the theta0 bound-Jacobian (theta0_bound_     #
-# jacobian) to the exact inline math they replaced across the          #
+# jacobian) to reference implementations of the exact math used by the #
 # likelihood, gradient, prior, information and print_sumstats code, so #
 # any future drift in one site is caught here.                         #
 #                                                                      #
@@ -111,8 +111,8 @@ local({
      "theta0_bound_jacobian honors explicit bounds= (t_cal override)")
 
   # ---- coefficient-transform native conversion (coef_native) ----------------
-  # Reference inlines: the per-element notExp conversions print_sumstats applied,
-  # gated on Phen == "Optical" / "Seismic" before the Option A spec replaced them.
+  # Reference inlines: the per-element notExp conversions print_sumstats applies, driven by the
+  # Option A coefficient-transform spec.
   # identical() (not all.equal) asserts BIT equality -- sign in {1,-1} so
   # sign*notExp(y) must reproduce notExp(y) / -notExp(y) exactly.
   ref_opt_vec  <- function(b){ b[3] = notExp(b[3]); b[4] = notExp(b[4]); b }  # optical beta

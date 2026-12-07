@@ -819,9 +819,9 @@ calc_bayes = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
     }
   }
 
-  # Store posterior samples (parity with calc_bayes_cal.r). The single-stage
-  # joint driver previously left p_cal$mpi unset, losing the posterior draws to
-  # downstream post-processing; attach the grouped both-scale extraction too.
+  # Store posterior samples (parity with calc_bayes_cal.r), including the
+  # grouped both-scale extraction, so the single-stage joint driver's
+  # posterior draws reach downstream post-processing.
   p_cal$est$post = tryCatch(extract_samples(mpi, p_cal, "calibration"),
                             error=function(e){
                               warning("extract_samples (joint posterior est$post) failed: ", conditionMessage(e), call.=FALSE)

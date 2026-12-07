@@ -2,8 +2,7 @@
 # native_scale.r
 #
 # Shared native-scale constructors for the MultiPEM error/variance model. These
-# centralize math that was previously re-implemented, byte-identically, in
-# several places:
+# centralize math shared, byte-identically, across several places:
 #   - the Cholesky-factor -> covariance construction (exp(log-SD) on the
 #     diagonal, raw off-diagonals, Sigma = t(L) %*% L) in log_likelihood_cal.r,
 #     glog_likelihood_cal.r, info_likelihood_{cal,0}.r, make_par_0.r, predict.r,
@@ -16,8 +15,8 @@
 #
 # Every such consumer calls these instead of re-deriving the math, so value and
 # downstream derivative/reporting can never silently drift. The VALUE is bit-for-
-# bit identical to the prior inline code (validated against obs_err_cov and the
-# log_likelihood_cal construction). Container type is parameterized (`sparse`) so
+# bit identical to the obs_err_cov closure and the log_likelihood_cal construction
+# (validated against both). Container type is parameterized (`sparse`) so
 # the sparse-Matrix likelihood callers and the base-matrix reporting caller share
 # one definition.
 #
@@ -64,7 +63,8 @@ chol_factor <- function(x, Rh, sparse = FALSE) {
 #' Observational-error COVARIANCE matrix Sigma = t(L) %*% L from the packed
 #' Cholesky block. `sparse=TRUE` returns a Matrix (for the likelihood/info/
 #' predict paths); `sparse=FALSE` a base matrix (reporting path). Numerically
-#' identical to the prior inline `L_h = Diagonal/diag(...); Sigma_h = t(L_h)%*%L_h`.
+#' identical to the direct `L_h = Diagonal/diag(...); Sigma_h = t(L_h)%*%L_h`
+#' construction.
 cov_from_chol <- function(x, Rh, sparse = FALSE) {
   L <- chol_factor(x, Rh, sparse)
   t(L) %*% L
@@ -132,10 +132,9 @@ theta0_bound_jacobian <- function(x, pc, bounds = pc$itheta0_bounds) {
 
 #' Apply a coefficient-transform `spec` to a parameter sub-vector, producing native
 #' scale. `spec` is a list of entries, each list(idx=, sign=): position idx becomes
-#' sign * notExp(value); every other position is unchanged. Reproduces, per element,
-#' the inline `betar[k] <- notExp(betar[k])` / `betatr[k] <- -notExp(betatr[k])`
-#' conversions the print_sumstats beta/betat blocks applied by hand (sign in {1,-1}
-#' so `sign * notExp(y)` is bit-identical to `notExp(y)` / `-notExp(y)`). `x` may be
+#' sign * notExp(value); every other position is unchanged. The per-element map is
+#' `x[idx] <- sign * notExp(x[idx])` with sign in {1,-1}, so a +1 entry gives
+#' `notExp(y)` and a -1 entry `-notExp(y)`. `x` may be
 #' a numeric vector (point estimate; position = index) or a matrix whose COLUMNS are
 #' the coefficients (posterior draws; position = column). NULL/empty spec returns x
 #' unchanged. Pure; uses pc$notExp (the canonical transform.r copy).

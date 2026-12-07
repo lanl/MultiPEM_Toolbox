@@ -60,7 +60,7 @@ gll_0 = function(x, pc)
       # Copy the named llpars fields into pm.
       list2env(pc$h[[hh]]$llpars, envir=pm)
     }
-    # Stage 2 reuses the stage-1 forward model/jacobian "f"/"g" (not "f0"/"g0"):
+    # Stage 2 uses the stage-1 forward model/jacobian "f"/"g":
     # the fixed calibration coefficients are prepended as c(beta_t, theta0), the
     # calibration-parameter block is disabled, and the theta0 derivative block is
     # taken from the (possibly list) jacobian return -- the convention

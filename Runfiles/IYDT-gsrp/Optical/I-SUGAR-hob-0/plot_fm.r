@@ -76,7 +76,7 @@ ng = 101
 w = seq(11,17,length=ng)
 h = seq(0,160,length=ng)
 y = vector("list",Rh)
-f0 = p_cal$ffm$f_o
+fm_fun = p_cal$ffm$f_o
 rnames = c("Tmin","T2max")
 p_mle <- est_native(if(!is.null(p_cal$est$mle_0)) p_cal$est$mle_0 else p_cal$est$mle, "theta0")
 p_true <- c(log(1200000),1.0668)
@@ -111,13 +111,14 @@ for(rr in 1:2){
   }
   pm$pbeta = length(beta_t)
   pm$cal = FALSE
+  pm$coef_reparam = coef_reparam_merged(p_cal, 1, rr, tt, !is.null(betar), !is.null(betatr))
   if( "iResponse" %in% pnames ){
     pm$iresp = p_cal$h[[1]]$iResponse[rr]
   }
   y[[rr]] = matrix(0,ng,ng)
   for(ii in 1:ng){
     for(jj in 1:ng){
-      y[[rr]][ii,jj] = f0(c(beta_t,w[ii],h[jj]),pm)
+      y[[rr]][ii,jj] = fm_fun(c(beta_t,w[ii],h[jj]),pm)
     }
   }
   pdf(paste(rnames[rr],".pdf",sep=""))
