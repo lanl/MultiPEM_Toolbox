@@ -18,6 +18,11 @@
 #                                                                      #
 ########################################################################
 
+gen_dir = "../../../Code"
+source(paste(gen_dir,"/param_blocks.r",sep=""),local=TRUE)
+source(paste(gen_dir,"/native_scale.r",sep=""),local=TRUE)
+source(paste(gen_dir,"/extract_estimates.r",sep=""),local=TRUE)
+
 # set up list "pm" with known quantities passed to
 # forward model
 # named objects
@@ -71,9 +76,9 @@ ng = 101
 w = seq(11,17,length=ng)
 h = seq(-10,160,length=ng)
 y = vector("list",Rh)
-f0 = p_cal$ffm$f0_s
+f0 = p_cal$ffm$f_s
 rnames = c("P-wave Displacement","P-wave Maximum Velocity")
-p_mle <- p_cal$tmle_0
+p_mle <- est_native(if(!is.null(p_cal$est$mle_0)) p_cal$est$mle_0 else p_cal$est$mle, "theta0")
 p_true <- c(log(1200000),1.0668)
 lY = seq(11.5,16.5,1)
 Y = round(exp(lY)/10^6,1)
@@ -104,14 +109,15 @@ for(rr in 1:2){
     beta_t[p_cal$h[[1]]$ibetar[[(tt-1)*Rh+rr]]] = betar
     beta_t[p_cal$h[[1]]$ibetatr[[(tt-1)*Rh+rr]]] = betatr
   }
-  pm$beta = beta_t
+  pm$pbeta = length(beta_t)
+  pm$cal = FALSE
   if( "iResponse" %in% pnames ){
     pm$iresp = p_cal$h[[1]]$iResponse[rr]
   }
   y[[rr]] = matrix(0,ng,ng)
   for(ii in 1:ng){
     for(jj in 1:ng){
-      y[[rr]][ii,jj] = f0(c(w[ii],h[jj]),pm)
+      y[[rr]][ii,jj] = f0(c(beta_t,w[ii],h[jj]),pm)
     }
   }
   pdf(paste(rnames[rr],".pdf",sep=""))

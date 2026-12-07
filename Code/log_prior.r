@@ -166,14 +166,14 @@ lprior = function(x, pc)
       # source
       pvc_1 = sum(pc$h[[hh]]$pvc_1)
       lvc_1 = vc1_all[1:pvc_1]
-      vc_1 = exp(lvc_1)
+      vc_1 = vc_native(lvc_1)
       vc1_all = vc1_all[-(1:pvc_1)]
     }
     if( pc$pvc_2 > 0 && any(pc$h[[hh]]$pvc_2 > 0) ){
       # path
       pvc_2 = sum(pc$h[[hh]]$pvc_2)
       lvc_2 = vc2_all[1:pvc_2]
-      vc_2 = exp(lvc_2)
+      vc_2 = vc_native(lvc_2)
       vc2_all = vc2_all[-(1:pvc_2)]
     }
 
@@ -182,13 +182,13 @@ lprior = function(x, pc)
 
     # construct observational error
     # covariance matrices
+    # L_h (the Cholesky factor) is reused below in the LKJ-correlation Jacobian,
+    # and ell_h (the log-SD diagonal) feeds ldetC_h, so both are kept explicit
+    # while the factor itself is built by the shared native_scale constructor.
+    neps = Rh + if( Rh > 1 ){ choose(Rh,2) } else { 0 }
     ell_h = x[1:Rh]
-    L_h = Diagonal(Rh,exp(ell_h))
-    x = x[-(1:Rh)]
-    if( Rh > 1 ){
-      L_h[upper.tri(L_h)] = x[1:choose(Rh,2)]
-      x = x[-(1:choose(Rh,2))]
-    }
+    L_h = chol_factor(x[1:neps], Rh, sparse=TRUE)
+    x = x[-(1:neps)]
     Sigma_h = t(L_h) %*% L_h
     voe_h = diag(Sigma_h)
     lvoe_h = log(voe_h)
@@ -209,8 +209,10 @@ lprior = function(x, pc)
             st_beta = sum(pc$h[[hh]]$pbeta[1:(rr-1)])
           }
           betar = beta[st_beta+(1:pc$h[[hh]]$pbeta[rr])]
-          # evaluate log-prior for common model parameters
-          lp = lp + pc$flp[[pc$h[[hh]]$lp_beta$f[rr]]](betar,pc)
+          # evaluate log-prior for common model parameters (the coefficient-
+          # transform spec drives the reparametrized index)
+          lp = lp + pc$flp[[pc$h[[hh]]$lp_beta$f[rr]]](betar,pc,
+                                                   pc$h[[hh]]$beta_transform)
         }
       }
       if( ptbeta > 0 ){
@@ -226,7 +228,8 @@ lprior = function(x, pc)
                                    (1:pc$h[[hh]]$pbetat[[tt]][rr])]
               # evaluate log-prior for emplacement condition
               # dependent parameters
-              lp = lp + pc$flp[[pc$h[[hh]]$lp_betat[[tt]]$f[rr]]](betatr,pc)
+              lp = lp + pc$flp[[pc$h[[hh]]$lp_betat[[tt]]$f[rr]]](betatr,pc,
+                                                   pc$h[[hh]]$betat_transform)
             }
           }
         }

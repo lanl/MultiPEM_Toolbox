@@ -50,7 +50,7 @@ ess_cov = function(opt, pc)
       for( rr in 1:Rh ){
         pvc_1 = pc$h[[hh]]$pvc_1[rr]
         if( pvc_1 > 0 ){
-          Sigma_hr1[[rr]] = Diagonal(pvc_1,exp(vcHat_1[1:pvc_1]))
+          Sigma_hr1[[rr]] = Diagonal(pvc_1,vc_native(vcHat_1[1:pvc_1]))
           vcHat_1 = vcHat_1[-(1:pvc_1)]
         }
       }
@@ -62,20 +62,17 @@ ess_cov = function(opt, pc)
       for( rr in 1:Rh ){
         pvc_2 = pc$h[[hh]]$pvc_2[rr]
         if( pvc_2 > 0 ){
-          Sigma_hr2[[rr]] = Diagonal(pvc_2,exp(vcHat_2[1:pvc_2]))
+          Sigma_hr2[[rr]] = Diagonal(pvc_2,vc_native(vcHat_2[1:pvc_2]))
           vcHat_2 = vcHat_2[-(1:pvc_2)]
         }
       }
     }
-    # construct observational error
-    # covariance matrices
-    L_h = Diagonal(Rh,exp(epsHat[1:Rh]))
-    epsHat = epsHat[-(1:Rh)]
-    if( Rh > 1 ){
-      L_h[upper.tri(L_h)] = epsHat[1:choose(Rh,2)]
-      epsHat = epsHat[-(1:choose(Rh,2))]
-    }
-    Sigma_h = t(L_h) %*% L_h
+    # construct observational error covariance matrix from its packed Cholesky
+    # block (log-SD diagonal + raw off-diagonals) via the shared native_scale
+    # constructor, consuming those entries from the parameter remainder.
+    neps = Rh + if( Rh > 1 ){ choose(Rh,2) } else { 0 }
+    Sigma_h = cov_from_chol(epsHat[1:neps], Rh, sparse=TRUE)
+    epsHat = epsHat[-(1:neps)]
 
     # iterate over sources in phenomenology "hh"
     for( gg in 1:pc$h[[hh]]$nsource_groups ){

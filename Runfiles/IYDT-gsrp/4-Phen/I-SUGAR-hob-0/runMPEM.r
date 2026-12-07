@@ -281,14 +281,6 @@ if( calp ){
   ci_lev = NULL
 }
 
-# Indicate phenomenology number and type (if needed
-# for postprocessing)
-Phen = TRUE
-
-if( Phen ){
-  Phen = matrix(c(1,3,"Seismic","Optical"),nrow=2)
-} else { Phen = NULL }
-
 # Indicator of MLE gradient check
 mle_grad_ck = TRUE
 
@@ -300,7 +292,7 @@ p_cal = calc_mle_cal(p_cal,gen_dir,app_dir,fm,nst=nstart,
                      ncor=ncores_mle,ci_lev=ci_lev,igrad=igrad,
                      bfgs=bfgs,igrck=mle_grad_ck,g=gfm,iresp=iResponse,
                      fp_fm=fPars,fopt_in=opt_files_in,Xst=NULL,
-                     cst=cst,fopt_out=opt_files_out,phen=Phen,
+                     cst=cst,fopt_out=opt_files_out,
                      pl=parallel_plan)
 save.image()
 

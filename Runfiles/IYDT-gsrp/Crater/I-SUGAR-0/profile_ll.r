@@ -20,6 +20,10 @@
 require(doFuture)
 require(iterators)
 
+source(paste(gen_dir,"/param_blocks.r",sep=""),local=TRUE)
+source(paste(gen_dir,"/native_scale.r",sep=""),local=TRUE)
+source(paste(gen_dir,"/extract_estimates.r",sep=""),local=TRUE)
+
 ngrid <- 51
 w <- seq(11,17,length=ngrid)
 th0 <- w
@@ -57,7 +61,7 @@ pll_opt = function(th0,x0,pc=p_cal)
 }
 save.image()
 
-x0 <- p_cal$mle_cal
+x0 <- p_cal$est$mle$opt
 pll_mat <- NULL
 pll_mat <- foreach(t0=iter(th0, by='row'),
              .combine='rbind') %dofuture% {
@@ -91,7 +95,7 @@ pll_0 <- foreach(t0=iter(th0, by='row'),
 plan(sequential)
 save.image()
 
-p_mle <- p_cal$tmle_0
+p_mle <- est_native(if(!is.null(p_cal$est$mle_0)) p_cal$est$mle_0 else p_cal$est$mle, "theta0")
 p_true <- log(1200000)
 
 lY = seq(11.5,16.5,1)
@@ -133,6 +137,8 @@ t0 <- p_cal$inv_transform(log(1200000),p_cal)
 tmp <- optim(x0, fn=f_pll, gr=g_pll, th0=t0, pc=p_cal,
              method="BFGS",
              control=list(fnscale = -1,maxit=1000))
+source(paste(gen_dir,"/param_blocks.r",sep=""),local=TRUE)
+source(paste(gen_dir,"/native_scale.r",sep=""),local=TRUE)
 source(paste(gen_dir,"/make_opt.r",sep=""),local=TRUE)
 pll_true = make_opt(c(t0,tmp$par), p_cal)
 rm(make_opt)

@@ -68,7 +68,8 @@ seismic_x <- as.matrix(datasets[["seismic_cal.csv"]][
 seismic_params <- list(
   pbeta = 5, iresp = TRUE, yield_scaling = 1 / 3, X = seismic_x,
   cal = FALSE, cal_par_names = character(), ncalp = 0,
-  theta_names = character(), notExp = notExp, dnotExp = dnotExp
+  theta_names = character(), notExp = notExp, dnotExp = dnotExp,
+  coef_reparam = list(list(idx = 3L, sign = -1))
 )
 check_jacobian(
   "IYDT seismic calibration fixture", f_s, g_s, seismic_beta, seismic_params
@@ -76,13 +77,17 @@ check_jacobian(
 
 seismic_new <- datasets[["seismic_new.csv"]]
 seismic_event <- list(
-  beta = seismic_beta, theta_names = c("W", "HOB"), iresp = TRUE,
+  pbeta = length(seismic_beta), cal = FALSE,
+  theta_names = c("W", "HOB"), iresp = TRUE,
   yield_scaling = 1 / 3,
-  X = as.matrix(seismic_new[, "lRange", drop = FALSE]), notExp = notExp
+  X = as.matrix(seismic_new[, "lRange", drop = FALSE]),
+  notExp = notExp, dnotExp = dnotExp,
+  coef_reparam = list(list(idx = 3L, sign = -1))
 )
 check_jacobian(
-  "IYDT seismic event fixture", f0_s, g0_s,
-  unlist(seismic_new[1, c("W", "HOB")], use.names = FALSE), seismic_event
+  "IYDT seismic event fixture", f_s, g_s,
+  c(seismic_beta, unlist(seismic_new[1, c("W", "HOB")], use.names = FALSE)),
+  seismic_event
 )
 
 acoustic_beta <- c(0.7, -0.45, -0.8)
@@ -102,15 +107,17 @@ check_jacobian(
 
 acoustic_new <- datasets[["acoustic_new.csv"]]
 acoustic_event <- list(
-  beta = acoustic_beta, theta_names = c("W", "HOB"), iresp = TRUE,
+  pbeta = length(acoustic_beta), cal = FALSE,
+  theta_names = c("W", "HOB"), iresp = TRUE,
   yield_scaling = 1 / 3, pressure_scaling = 1 / 3, temp_scaling = 1 / 2,
   X = as.matrix(acoustic_new[
     , c("logTempSc", "logPressureSc", "lRange"), drop = FALSE
   ])
 )
 check_jacobian(
-  "IYDT acoustic event fixture", f0_a, g0_a,
-  unlist(acoustic_new[1, c("W", "HOB")], use.names = FALSE), acoustic_event
+  "IYDT acoustic event fixture", f_a, g_a,
+  c(acoustic_beta, unlist(acoustic_new[1, c("W", "HOB")], use.names = FALSE)),
+  acoustic_event
 )
 
 optical_beta <- c(-1, 0.25, 0.4, -0.2)
@@ -120,7 +127,8 @@ optical_x <- as.matrix(datasets[["optical_cal.csv"]][
 optical_params <- list(
   pbeta = 4, yield_scaling = 1 / 3, X = optical_x, cal = FALSE,
   cal_par_names = character(), ncalp = 0, theta_names = character(),
-  notExp = notExp, dnotExp = dnotExp
+  notExp = notExp, dnotExp = dnotExp,
+  coef_reparam = list(list(idx = 3L, sign = 1), list(idx = 4L, sign = 1))
 )
 check_jacobian(
   "IYDT optical calibration fixture", f_o, g_o, optical_beta, optical_params
@@ -128,14 +136,17 @@ check_jacobian(
 
 optical_new <- datasets[["optical_new.csv"]]
 optical_event <- list(
-  beta = optical_beta, theta_names = c("W", "HOB"),
+  pbeta = length(optical_beta), cal = FALSE,
+  theta_names = c("W", "HOB"),
   yield_scaling = 1 / 3,
   X = as.matrix(optical_new[, c("logTempSc", "logPressureSc"), drop = FALSE]),
-  notExp = notExp
+  notExp = notExp, dnotExp = dnotExp,
+  coef_reparam = list(list(idx = 3L, sign = 1), list(idx = 4L, sign = 1))
 )
 check_jacobian(
-  "IYDT optical event fixture", f0_o, g0_o,
-  unlist(optical_new[1, c("W", "HOB")], use.names = FALSE), optical_event
+  "IYDT optical event fixture", f_o, g_o,
+  c(optical_beta, unlist(optical_new[1, c("W", "HOB")], use.names = FALSE)),
+  optical_event
 )
 
 crater_beta <- c(0.5, 1 / 3)
@@ -152,11 +163,12 @@ check_jacobian(
 
 crater_new <- datasets[["crater_new.csv"]]
 crater_event <- list(
-  beta = crater_beta[1], theta_names = "W", yield_scaling = 1 / 3,
+  pbeta = 1, cal = FALSE, theta_names = "W", yield_scaling = 1 / 3,
   X = as.matrix(crater_new[, "HOB", drop = FALSE])
 )
 check_jacobian(
-  "IYDT crater event fixture", f0_c, g0_c, crater_new$W[[1]], crater_event
+  "IYDT crater event fixture", f_c, g_c,
+  c(crater_beta[1], crater_new$W[[1]]), crater_event
 )
 
 stopifnot(identical(
@@ -172,7 +184,10 @@ assert_close(
   "IYDT seismic golden calibration output", 1e-12, 1e-12
 )
 assert_close(
-  f0_s(unlist(seismic_new[1, c("W", "HOB")], use.names = FALSE), seismic_event),
+  f_s(
+    c(seismic_beta, unlist(seismic_new[1, c("W", "HOB")], use.names = FALSE)),
+    seismic_event
+  ),
   c(4.4575219949866209, 4.1821584038866204),
   "IYDT seismic golden event output", 1e-12, 1e-12
 )
@@ -182,7 +197,10 @@ assert_close(
   "IYDT acoustic golden calibration output", 1e-12, 1e-12
 )
 assert_close(
-  f0_a(unlist(acoustic_new[1, c("W", "HOB")], use.names = FALSE), acoustic_event),
+  f_a(
+    c(acoustic_beta, unlist(acoustic_new[1, c("W", "HOB")], use.names = FALSE)),
+    acoustic_event
+  ),
   c(4.2604876958481226, 4.1244613034481228),
   "IYDT acoustic golden event output", 1e-12, 1e-12
 )
@@ -192,7 +210,10 @@ assert_close(
   "IYDT optical golden calibration output", 1e-12, 1e-12
 )
 assert_close(
-  f0_o(unlist(optical_new[1, c("W", "HOB")], use.names = FALSE), optical_event),
+  f_o(
+    c(optical_beta, unlist(optical_new[1, c("W", "HOB")], use.names = FALSE)),
+    optical_event
+  ),
   3.4123832725916197,
   "IYDT optical golden event output", 1e-12, 1e-12
 )
@@ -202,7 +223,7 @@ assert_close(
   "IYDT crater golden calibration output", 1e-12, 1e-12
 )
 assert_close(
-  f0_c(crater_new$W[[1]], crater_event), 5.1659440382527331,
+  f_c(c(crater_beta[1], crater_new$W[[1]]), crater_event), 5.1659440382527331,
   "IYDT crater golden event output", 1e-12, 1e-12
 )
 

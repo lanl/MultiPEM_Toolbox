@@ -143,7 +143,7 @@ info_ll_cal = function(opt, pc)
       for( rr in 1:Rh ){
         pvc_1 = pc$h[[hh]]$pvc_1[rr]
         if( pvc_1 > 0 ){
-          Sigma_hr1[[rr]] = Diagonal(pvc_1,exp(vcHat_1[1:pvc_1]))
+          Sigma_hr1[[rr]] = Diagonal(pvc_1,vc_native(vcHat_1[1:pvc_1]))
           vcHat_1 = vcHat_1[-(1:pvc_1)]
         }
       }
@@ -155,19 +155,17 @@ info_ll_cal = function(opt, pc)
       for( rr in 1:Rh ){
         pvc_2 = pc$h[[hh]]$pvc_2[rr]
         if( pvc_2 > 0 ){
-          Sigma_hr2[[rr]] = Diagonal(pvc_2,exp(vcHat_2[1:pvc_2]))
+          Sigma_hr2[[rr]] = Diagonal(pvc_2,vc_native(vcHat_2[1:pvc_2]))
           vcHat_2 = vcHat_2[-(1:pvc_2)]
         }
       }
     }
-    # construct observational error
-    # covariance matrices
-    L_h = Diagonal(Rh,exp(epsHat[1:Rh]))
-    epsHat = epsHat[-(1:Rh)]
-    if( Rh > 1 ){
-      L_h[upper.tri(L_h)] = epsHat[1:choose(Rh,2)]
-      epsHat = epsHat[-(1:choose(Rh,2))]
-    }
+    # construct observational error covariance via the shared native_scale
+    # Cholesky-factor constructor (L_h kept for any downstream use), consuming
+    # those entries from the remainder, then Sigma_h = t(L_h) %*% L_h.
+    neps = Rh + if( Rh > 1 ){ choose(Rh,2) } else { 0 }
+    L_h = chol_factor(epsHat[1:neps], Rh, sparse=TRUE)
+    epsHat = epsHat[-(1:neps)]
     Sigma_h = t(L_h) %*% L_h
 
     # setup for calibration inference parameters
@@ -368,6 +366,9 @@ info_ll_cal = function(opt, pc)
                 beta_t[pc$h[[hh]]$ibetatr[[(tt-1)*Rh+rr]]] = betatr
               }
               pm$pbeta = length(beta_t)
+              # merged-space coefficient-reparam spec for the jacobian
+              pm$coef_reparam = coef_reparam_merged(pc,hh,rr,tt,
+                                                    !is.null(betar),!is.null(betatr))
               if( "iResponse" %in% pnames ){
                 pm$iresp = pc$h[[hh]]$iResponse[rr]
               }

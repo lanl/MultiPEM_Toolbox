@@ -162,16 +162,15 @@ print_divergence_attribution <- function(att, label = "") {
 #' are the blocks most prone to funnel geometry. Returns a named list suitable
 #' for the `blocks` argument of divergence_attribution().
 nuts_blocks_from_pcal <- function(p_cal) {
-  np <- p_cal$npars; nm <- p_cal$nmpars
-  pf <- if (is.null(p_cal$p_fgsn)) 0L else p_cal$p_fgsn
-  pA <- if (is.null(p_cal$p_A))    0L else p_cal$p_A
-  # Parameter-vector layout is [ model (nmpars) | FGSN (p_fgsn) | A (p_A) ]:
-  # log_prior.r / glog_prior.r strip A from the tail FIRST, then FGSN from the
-  # new tail, so A is the final block and FGSN precedes it. The block index
-  # ranges below must follow that order exactly.
+  # Block index ranges come from param_blocks.r (the single source of truth for
+  # the parameter-vector layout); collapse_model=TRUE merges the model blocks and
+  # keeps the FGSN / A tail separate -- the [ model | FGSN | A ] partition most
+  # prone to funnel geometry. Names preserved as model/FGSN/scale_A for
+  # divergence_attribution().
+  m <- pb_index_map(p_cal, "calibration", collapse_model = TRUE)
   blocks <- list()
-  if (nm > 0)  blocks[["model"]]   <- seq_len(nm)
-  if (pf > 0)  blocks[["FGSN"]]    <- (nm + 1):(nm + pf)
-  if (pA > 0)  blocks[["scale_A"]] <- (nm + pf + 1):(nm + pf + pA)
+  if (!is.null(m$model)) blocks[["model"]]   <- m$model
+  if (!is.null(m$fgsn))  blocks[["FGSN"]]    <- m$fgsn
+  if (!is.null(m$A))     blocks[["scale_A"]] <- m$A
   blocks
 }

@@ -93,17 +93,7 @@ glprior = function(x, pc)
       }
       gr_th0 = gr_th0 + g_th0
       if( "lp_theta0" %in% names(pc) ){
-        dtheta0_b = rep(1,pc$ntheta0)
-        if( length(ith0_bds[[1]]) > 0 ){
-          dtheta0_b[ith0_bds[[1]]] = pc$dnotExp(theta0[ith0_bds[[1]]])
-        }
-        if( length(ith0_bds[[2]]) > 0 ){
-          dtheta0_b[ith0_bds[[2]]] = -pc$dnotExp(theta0[ith0_bds[[2]]])
-        }
-        if( length(ith0_bds[[3]]) > 0 ){
-          dtheta0_b[ith0_bds[[3]]] = pc$dnotExp(theta0[ith0_bds[[3]]])*
-                                     pc$theta0_range/(1+tau)^2
-        }
+        dtheta0_b = theta0_bound_jacobian(theta0, pc)
       }
       theta0 = pc$transform(theta0, pc=pc)
     }
@@ -216,13 +206,13 @@ glprior = function(x, pc)
     if( pc$pvc_1 > 0 && any(pc$h[[hh]]$pvc_1 > 0) ){
       # source
       pvc_1 = sum(pc$h[[hh]]$pvc_1)
-      vc_1 = exp(vc1_all[1:pvc_1])
+      vc_1 = vc_native(vc1_all[1:pvc_1])
       vc1_all = vc1_all[-(1:pvc_1)]
     }
     if( pc$pvc_2 > 0 && any(pc$h[[hh]]$pvc_2 > 0) ){
       # path
       pvc_2 = sum(pc$h[[hh]]$pvc_2)
-      vc_2 = exp(vc2_all[1:pvc_2])
+      vc_2 = vc_native(vc2_all[1:pvc_2])
       vc2_all = vc2_all[-(1:pvc_2)]
     }
 
@@ -231,13 +221,13 @@ glprior = function(x, pc)
 
     # construct observational error
     # covariance matrices
+    # L_h (the Cholesky factor) is reused below in the LKJ-correlation Jacobian,
+    # and ell_h (the log-SD diagonal) feeds ldetC_h, so both are kept explicit
+    # while the factor itself is built by the shared native_scale constructor.
+    neps = Rh + if( Rh > 1 ){ choose(Rh,2) } else { 0 }
     ell_h = x[1:Rh]
-    L_h = Diagonal(Rh,exp(ell_h))
-    x = x[-(1:Rh)]
-    if( Rh > 1 ){
-      L_h[upper.tri(L_h)] = x[1:choose(Rh,2)]
-      x = x[-(1:choose(Rh,2))]
-    }
+    L_h = chol_factor(x[1:neps], Rh, sparse=TRUE)
+    x = x[-(1:neps)]
     Sigma_h = t(L_h) %*% L_h
     voe_h = diag(Sigma_h)
     lvoe_h = log(voe_h)
@@ -262,8 +252,9 @@ glprior = function(x, pc)
             st_beta = sum(pc$h[[hh]]$pbeta[1:(rr-1)])
           }
           betar = beta[st_beta+(1:pc$h[[hh]]$pbeta[rr])]
-          # evaluate gradient for common model parameters
-          gr_beta0 = c(gr_beta0,pc$glp[[pc$h[[hh]]$lp_beta$g[rr]]](betar,pc))
+          # evaluate gradient for common model parameters (spec-driven index)
+          gr_beta0 = c(gr_beta0,pc$glp[[pc$h[[hh]]$lp_beta$g[rr]]](betar,pc,
+                                                   pc$h[[hh]]$beta_transform))
         } else { gr_beta0 = c(gr_beta0,numeric(pc$h[[hh]]$pbeta[rr])) }
       }
       if( ptbeta > 0 ){
@@ -280,7 +271,8 @@ glprior = function(x, pc)
               # evaluate gradient for emplacement condition
               # dependent parameters
               g_betat[[tt]] = c(g_betat[[tt]],
-                                pc$glp[[pc$h[[hh]]$lp_betat[[tt]]$g[rr]]](betatr,pc))
+                                pc$glp[[pc$h[[hh]]$lp_betat[[tt]]$g[rr]]](betatr,pc,
+                                                   pc$h[[hh]]$betat_transform))
             } else {
               g_betat[[tt]] = c(g_betat[[tt]],
                                 numeric(pc$h[[hh]]$pbetat[[tt]][rr]))

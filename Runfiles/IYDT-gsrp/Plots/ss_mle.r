@@ -23,35 +23,40 @@ require(Matrix)
 
 # Maximum Likelihood Summaries
 
-mle_0 = p_cal$tmle_0
+# est_native/est_opt from the single toolbox source, so no private copy lives
+# here. gen_dir reaches the toolbox Code/ from this Plots/ directory.
+gen_dir <- "../../../Code"
+source(paste(gen_dir,"/extract_estimates.r",sep=""))
+
+mle_0 = est_native(p_cal$est$mle_0, "theta0")
 mle_0[1] = exp(mle_0[1])/10^6
 print(mle_0)
 
-err_0 = 2*sqrt(diag(p_cal$Sigma_mle_0$II_nev))
+err_0 = 2*sqrt(diag(p_cal$est$mle_0$uq$II_nev))
 err_0[1] = exp(err_0[1])
 print(err_0)
 print(signif((err_0[1]-1)*100,2))
 
 if( length(mle_0) > 1 ){
-  Var = p_cal$Sigma_mle_0$II_nev
-  D = diag(1/sqrt(diag(p_cal$Sigma_mle_0$II_nev)))
+  Var = p_cal$est$mle_0$uq$II_nev
+  D = diag(1/sqrt(diag(p_cal$est$mle_0$uq$II_nev)))
   Corr = D %*% Var %*% D
   print(Corr)
 }
 
 # Confidence Intervals
 z_alpha = qnorm(.975)
-theta0_it = p_cal$mle
-if( exists("II_nev_it",where=p_cal$Sigma_mle_0,inherits=FALSE) ){
+theta0_it = p_cal$est$mle_0$opt
+if( exists("II_nev_it",where=p_cal$est$mle_0$uq,inherits=FALSE) ){
   lb_0 = theta0_it -
-         z_alpha*sqrt(diag(p_cal$Sigma_mle_0$II_nev_it))
+         z_alpha*sqrt(diag(p_cal$est$mle_0$uq$II_nev_it))
   ub_0 = theta0_it +
-         z_alpha*sqrt(diag(p_cal$Sigma_mle_0$II_nev_it))
+         z_alpha*sqrt(diag(p_cal$est$mle_0$uq$II_nev_it))
 } else {
   lb_0 = theta0_it -
-         z_alpha*sqrt(diag(p_cal$Sigma_mle_0$II_nev))
+         z_alpha*sqrt(diag(p_cal$est$mle_0$uq$II_nev))
   ub_0 = theta0_it +
-         z_alpha*sqrt(diag(p_cal$Sigma_mle_0$II_nev))
+         z_alpha*sqrt(diag(p_cal$est$mle_0$uq$II_nev))
 }
 if( exists("itransform",where=p_cal,inherits=FALSE) ){
   if( p_cal$itransform ){

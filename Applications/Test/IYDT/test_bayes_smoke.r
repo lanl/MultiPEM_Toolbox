@@ -68,17 +68,34 @@ assert_gradient <- function(label, objective, gradient, point, pc,
   }
   finite <- is.finite(numerical)
   if (any(!finite)) {
-    boundary <- vapply(which(!finite), function(index) {
-      step <- 1e-6 * max(1, abs(point[[index]]))
-      lower <- upper <- point
-      lower[[index]] <- lower[[index]] - step
-      upper[[index]] <- upper[[index]] + step
-      values <- c(objective(lower, pc), objective(upper, pc))
-      length(values) != 2L || any(!is.finite(values))
+    # A non-finite numerical gradient means numDeriv's finite-difference stencil
+    # left the objective's support. That support may be a parameter bound OR an
+    # implicit prior support (e.g. positive-definiteness of the LKJ correlation
+    # matrix: the log-posterior is -Inf once a perturbation makes it non-PD).
+    # Probe the objective over perturbations spanning numDeriv's Richardson step
+    # scale (relative step d = 1e-4) and larger margins -- NOT a single tiny
+    # step, which can report "finite" while numDeriv's larger step crosses the
+    # support. A coordinate whose objective goes non-finite anywhere in that
+    # neighborhood is not numerically checkable and is omitted; only a non-finite
+    # numerical gradient whose objective stays finite there is a genuine failure.
+    non_checkable <- vapply(which(!finite), function(index) {
+      scale <- abs(point[[index]])
+      if (scale < sqrt(.Machine$double.eps)) scale <- 1
+      for (step in c(1e-4, 1e-3, 1e-2) * scale) {
+        lower <- upper <- point
+        lower[[index]] <- lower[[index]] - step
+        upper[[index]] <- upper[[index]] + step
+        values <- c(objective(lower, pc), objective(upper, pc))
+        if (length(values) != 2L || any(!is.finite(values))) {
+          return(TRUE)
+        }
+      }
+      FALSE
     }, logical(1))
-    if (!all(boundary)) {
-      stop(sprintf("%s returned an invalid numerical gradient away from a boundary",
-                   label), call. = FALSE)
+    if (!all(non_checkable)) {
+      stop(sprintf(paste0("%s returned a non-finite numerical gradient where the ",
+                          "objective is finite under perturbation"), label),
+           call. = FALSE)
     }
     minimum <- max(1L, ceiling(0.8 * length(point)))
     if (sum(finite) < minimum) {
@@ -86,7 +103,7 @@ assert_gradient <- function(label, objective, gradient, point, pc,
                    label, sum(finite), length(point)), call. = FALSE)
     }
     message(sprintf(
-      "%s: omitted boundary coordinate(s) %s from the numerical comparison",
+      "%s: omitted coordinate(s) %s outside the objective support from the numerical comparison",
       label, paste(which(!finite), collapse = ", ")
     ))
   }
@@ -146,15 +163,15 @@ run_bayesian_smoke <- function(case_dir, label)
          call. = FALSE)
   }
   calibration <- load_workspace(".RData")
-  assert_finite_sample(calibration$mpi, paste(label, "calibration posterior"))
+  assert_finite_sample(calibration$est$post$opt, paste(label, "calibration posterior"))
   assert_gradient(
     paste(label, "calibration likelihood gradient"),
-    calibration$ll_cal, calibration$gll_cal, calibration$mle_cal, calibration
+    calibration$ll_cal, calibration$gll_cal, calibration$est$mle$opt, calibration
   )
   assert_gradient(
     paste(label, "calibration posterior gradient"),
     calibration$lpost_full, calibration$glpost_full,
-    calibration$map_cal, calibration
+    calibration$est$map$opt, calibration
   )
   if (!file.copy(".RData", "calibration-pristine.RData", overwrite = TRUE)) {
     stop("could not preserve the Bayesian calibration checkpoint", call. = FALSE)
@@ -166,14 +183,14 @@ run_bayesian_smoke <- function(case_dir, label)
     stop(sprintf("%s Bayesian event output is incomplete", label), call. = FALSE)
   }
   event <- load_workspace(".RData")
-  assert_finite_sample(event$tmpi_0, paste(label, "event posterior"))
+  assert_finite_sample(event$est$post_0$native, paste(label, "event posterior"))
   assert_gradient(
     paste(label, "event likelihood gradient"),
-    event$ll_0, event$gll_0, event$mle, event
+    event$ll_0, event$gll_0, event$est$mle_0$opt, event
   )
   assert_gradient(
     paste(label, "event posterior gradient"),
-    event$lpost_0, event$glpost_0, event$map, event
+    event$lpost_0, event$glpost_0, event$est$map_0$opt, event
   )
   if (!identical(unname(tools::md5sum("calibration-pristine.RData")),
                  pristine_hash)) {
@@ -204,14 +221,14 @@ run_eiv_derivative_smoke <- function(case_dir, label)
   assert_gradient(
     paste(label, "EIV calibration likelihood gradient"),
     calibration$ll_cal, calibration$gll_cal,
-    calibration$mle_cal, calibration, atol = 5e-5, rtol = 5e-5
+    calibration$est$mle$opt, calibration, atol = 5e-5, rtol = 5e-5
   )
 
   run_batch_checked("runMPEM_0.r", "eiv-event.out", restore = TRUE)
   event <- load_workspace(".RData")
   assert_gradient(
     paste(label, "EIV event likelihood gradient"),
-    event$ll_0, event$gll_0, event$mle, event,
+    event$ll_0, event$gll_0, event$est$mle_0$opt, event,
     atol = 5e-5, rtol = 5e-5
   )
   message(sprintf("%s EIV derivative workflow passed", label))

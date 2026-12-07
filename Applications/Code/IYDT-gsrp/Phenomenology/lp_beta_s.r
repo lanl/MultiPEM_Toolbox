@@ -24,7 +24,10 @@
 #     p   : list of fixed parameters
 #
 
-lp_s <- function(beta,p)
+lp_s <- function(beta,p,spec)
 {
-  return(log(p$dnotExp(beta[3])))
+  # notExp-reparametrized coefficient index driven by the coefficient-transform
+  # spec (betat_transform).
+  idx <- spec[[1]]$idx
+  return(log(p$dnotExp(beta[idx])))
 }

@@ -25,22 +25,10 @@
 #     p   : list of fixed parameters
 #
 
-lq_s <- function(beta,p)
+lq_s <- function(beta,p,spec)
 {
+  idx <- spec[[1]]$idx
   g <- rep(0,length(beta))
-  g[3] <- p$d2notExp(beta[3])/p$dnotExp(beta[3])
+  g[idx] <- p$d2notExp(beta[idx])/p$dnotExp(beta[idx])
   return(g)
-}
-
-d2notExp <- function(x)
-{
-  f <- x
-  ind <- x > 1
-  f[ind] <- exp(1)
-  ind <- (x <= 1) & (x > -1)
-  f[ind] <- exp(x[ind])
-  ind <- (x <= -1)
-  x[ind] <- -x[ind]
-  f[ind] <- (12 * x[ind]^2 - 4) / exp(1) / (x[ind]^2 + 1)^3
-  f
 }

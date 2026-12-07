@@ -23,7 +23,7 @@
 calc_mle_cal = function(p_cal,gdir,adir,f,nst=10,ncor=1,ci_lev=0.95,
                         igrad=TRUE,bfgs=TRUE,igrck=TRUE,g=NULL,
                         iresp=NULL,fp_fm=NULL,fopt_in=NULL,Xst=NULL,
-                        cst=NULL,fopt_out=NULL,phen=NULL,pl="multicore")
+                        cst=NULL,fopt_out=NULL,pl="multicore")
 {
   #
   # FUNCTION INPUTS
@@ -54,7 +54,6 @@ calc_mle_cal = function(p_cal,gdir,adir,f,nst=10,ncor=1,ci_lev=0.95,
   #      in MLE optimization
   # fopt_out: location to write output R data file with results of
   #           MLE optimization
-  # phen: phenomenology number and type (if needed for postprocessing)
   # pl: strategy for running parallel jobs (see help for plan()
   #     function in future package)
 
@@ -69,6 +68,9 @@ calc_mle_cal = function(p_cal,gdir,adir,f,nst=10,ncor=1,ci_lev=0.95,
   # Global
   # log-likelihood functions
   # diagnostics: parameter labels + information-matrix conditioning report
+  source(paste(gdir,"/param_blocks.r",sep=""),local=TRUE)
+  source(paste(gdir,"/native_scale.r",sep=""),local=TRUE)
+  source(paste(gdir,"/extract_estimates.r",sep=""),local=TRUE)
   source(paste(gdir,"/param_labels.r",sep=""),local=TRUE)
   source(paste(gdir,"/conditioning_report.r",sep=""),local=TRUE)
   source(paste(gdir,"/log_likelihood_cal.r",sep=""),local=TRUE)
@@ -142,6 +144,18 @@ calc_mle_cal = function(p_cal,gdir,adir,f,nst=10,ncor=1,ci_lev=0.95,
       }
       p_cal$h[[hh]]$g = g[[hh]]
     }
+  }
+
+  # Attach the coefficient-transform spec (Option A). The reparametrization is a
+  # property of the forward model, so look up each phenomenology's forward model
+  # in the app-level registry (co-located with forward.r) and record which
+  # coefficients are notExp-reparametrized on p_cal$h[[hh]]$beta_transform /
+  # $betat_transform -- the single source of truth consumed by print_sumstats and
+  # extract_estimates. Guarded so apps shipping no registry are unaffected.
+  ctf = paste(adir,"/coef_transform.r",sep="")
+  if( file.exists(ctf) ){
+    source(ctf,local=TRUE)
+    p_cal = attach_coef_transform(p_cal, coef_transform_spec)
   }
 
   # Flags for modified calculation by response
@@ -321,7 +335,12 @@ calc_mle_cal = function(p_cal,gdir,adir,f,nst=10,ncor=1,ci_lev=0.95,
 
   # Additional information if convergence obtained
   if( mle$convergence == 0 ){
-    p_cal$mle_cal = unname(mle$par)
+    # Grouped both-scale (optimization + native) extraction of the MLE.
+    p_cal$est$mle = tryCatch(extract_estimates(mle$par, p_cal, "calibration"),
+                             error=function(e){
+                               warning("extract_estimates (calibration MLE est$mle) failed: ", conditionMessage(e), call.=FALSE)
+                               NULL
+                             })
     opt_mle = make_opt(mle$par, p_cal)
     p_cal$opt_mle = opt_mle
     if( !is.null(fopt_out) ){ saveRDS(opt_mle, file=fopt_out) }
@@ -339,20 +358,16 @@ calc_mle_cal = function(p_cal,gdir,adir,f,nst=10,ncor=1,ci_lev=0.95,
     # for calibration inference parameters
     if( p_cal$ncalp > 0 ){
       if( igrad ){
-        p_cal$Sigma_mle_cal = info_ll_cal(opt_mle, p_cal)
+        S_mle = info_ll_cal(opt_mle, p_cal)
       } else {
-        p_cal$Sigma_mle_cal = obs_info_cal(p_cal, mle, imle=TRUE)
+        S_mle = obs_info_cal(p_cal, mle, imle=TRUE)
       }
+      # Co-locate the MLE covariance / observed-information on the estimate.
+      if( !is.null(p_cal$est$mle) ){ p_cal$est$mle$uq = S_mle }
     }
     # Print MLE
     print("MAXIMUM LIKELIHOOD SUMMARY")
     cat("\n")
-    if( !is.null(phen) ){
-      # Indicate phenomenology
-      for( qq in 1:nrow(phen) ){
-        p_cal$h[[as.numeric(phen[qq,1])]]$Phen = phen[qq,2]
-      }
-    }
 
     # Indicator of prior distribution parameters
     p_cal$iPrior = FALSE

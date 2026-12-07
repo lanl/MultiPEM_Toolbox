@@ -57,17 +57,7 @@ glprior_0 = function(x, pc)
     }
     gr_x = gr_x + g_x
     if( "lp_theta0" %in% names(pc) ){
-      dx_b = rep(1,pc$ntheta0)
-      if( length(ith0_bds[[1]]) > 0 ){
-        dx_b[ith0_bds[[1]]] = pc$dnotExp(x[ith0_bds[[1]]])
-      }
-      if( length(ith0_bds[[2]]) > 0 ){
-        dx_b[ith0_bds[[2]]] = -pc$dnotExp(x[ith0_bds[[2]]])
-      }
-      if( length(ith0_bds[[3]]) > 0 ){
-        dx_b[ith0_bds[[3]]] = pc$dnotExp(x[ith0_bds[[3]]])*
-                                   pc$theta0_range/(1+tau)^2
-      }
+      dx_b = theta0_bound_jacobian(x, pc)
     }
     x = pc$transform(x, pc=pc)
   }

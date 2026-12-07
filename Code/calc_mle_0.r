@@ -20,9 +20,9 @@
 #                                                                      #
 ########################################################################
 
-calc_mle_0 = function(p_cal,gdir,adir,f0,nst=10,ncor=1,ci_lev=0.95,
+calc_mle_0 = function(p_cal,gdir,adir,nst=10,ncor=1,ci_lev=0.95,
                       igrad=TRUE,bfgs=TRUE,igrck=TRUE,t_cal=NULL,
-                      g0=NULL,fopt_in=NULL,Xst=NULL,tst=NULL,
+                      fopt_in=NULL,Xst=NULL,tst=NULL,
                       fopt_out=NULL,pl="multicore")
 {
   #
@@ -33,7 +33,6 @@ calc_mle_0 = function(p_cal,gdir,adir,f0,nst=10,ncor=1,ci_lev=0.95,
   #        calculations
   # gdir: directory for general subroutines
   # adir: directory for application subroutines
-  # f0: names of forward models for each response by phenomenology
   # nst: number of starting values for MLE optimization
   # ncor: number of cores for MLE optimization
   # ci_lev: confidence interval levels for calibration and new event
@@ -42,8 +41,6 @@ calc_mle_0 = function(p_cal,gdir,adir,f0,nst=10,ncor=1,ci_lev=0.95,
   # bfgs: MLE optimization uses BFGS methods (TRUE/FALSE)
   # igrck: Likelihood function gradient check (TRUE/FALSE)
   # t_cal: object used if bounds supplied to MLE optimization
-  # g0: names of forward model gradients for each response by
-  #     phenomenology
   # fopt_in: location of input R data file with starting values for
   #          MLE optimization
   # Xst: matrix of starting values for MLE optimization if not
@@ -64,6 +61,9 @@ calc_mle_0 = function(p_cal,gdir,adir,f0,nst=10,ncor=1,ci_lev=0.95,
   #
 
   # diagnostics: parameter labels + information-matrix conditioning report
+  source(paste(gdir,"/param_blocks.r",sep=""),local=TRUE)
+  source(paste(gdir,"/native_scale.r",sep=""),local=TRUE)
+  source(paste(gdir,"/extract_estimates.r",sep=""),local=TRUE)
   source(paste(gdir,"/param_labels.r",sep=""),local=TRUE)
   source(paste(gdir,"/conditioning_report.r",sep=""),local=TRUE)
   # Global
@@ -82,23 +82,25 @@ calc_mle_0 = function(p_cal,gdir,adir,f0,nst=10,ncor=1,ci_lev=0.95,
   }
 
   # Application
-  # forward models
-  source(paste(adir,"/forward_0.r",sep=""),local=TRUE)
+  # forward models: stage 2 reuses the stage-1 forward models (p_cal$h[[hh]]$f,
+  # set by calc_mle_cal / calc_mle on the shared p_cal); the forward model
+  # receives the fixed calibration coefficients prepended to its argument (ll_0).
+  source(paste(adir,"/forward.r",sep=""),local=TRUE)
   for( hh in 1:p_cal$H ){
-    ufn = unique(f0[[hh]])
+    ufn = unique(p_cal$h[[hh]]$f)
     lfn = length(ufn)
     for( qq in 1:lfn ){
       eval(parse(text=paste("p_cal$ffm$",ufn[qq]," = ",ufn[qq],sep="")))
     }
   }
   if( igrad ){
-    # gradient of forward models
-    source(paste(adir,"/jacobian_0.r",sep=""),local=TRUE)
-    if( is.null(g0) ){
-      stop("Gradient function names must be provided.")
-    }
+    # gradient of forward models: reuse the stage-1 jacobians (p_cal$h[[hh]]$g).
+    source(paste(adir,"/jacobian.r",sep=""),local=TRUE)
     for( hh in 1:p_cal$H ){
-      ugn = unique(g0[[hh]])
+      if( is.null(p_cal$h[[hh]]$g) ){
+        stop("Gradient function names must be provided.")
+      }
+      ugn = unique(p_cal$h[[hh]]$g)
       lgn = length(ugn)
       for( qq in 1:lgn ){
         eval(parse(text=paste("p_cal$gfm$",ugn[qq]," = ",ugn[qq],
@@ -117,16 +119,8 @@ calc_mle_0 = function(p_cal,gdir,adir,f0,nst=10,ncor=1,ci_lev=0.95,
   # USER SPECIFIED FIELDS
   #
 
-  # Names of forward models and gradients
-  for( hh in 1:p_cal$H ){
-    p_cal$h[[hh]]$f0 = f0[[hh]]
-    if( igrad ){
-      if( is.null(g0) ){
-        stop("Gradient function names must be provided.")
-      }
-      p_cal$h[[hh]]$g0 = g0[[hh]]
-    }
-  }
+  # Forward model / jacobian names: stage 2 reuses the stage-1 p_cal$h[[hh]]$f /
+  # $g (set by calc_mle_cal / calc_mle); no separate f0/g0 names are stored.
 
   #
   # END USER SPECIFIED FIELDS
@@ -296,7 +290,6 @@ calc_mle_0 = function(p_cal,gdir,adir,f0,nst=10,ncor=1,ci_lev=0.95,
 
   # Additional information if convergence obtained
   if( mle$convergence == 0 ){
-    p_cal$mle = unname(mle$par)
     opt_mle = p_cal$opt_mle
     opt_mle$theta0 = mle$par
     if( !is.null(fopt_out) ){ saveRDS(opt_mle, file=fopt_out) }
@@ -313,17 +306,17 @@ calc_mle_0 = function(p_cal,gdir,adir,f0,nst=10,ncor=1,ci_lev=0.95,
     # Calculate asymptotic covariance matrix
     # for new event inference parameters
     if( igrad ){
-      p_cal$Sigma_mle_0 = info_ll_0(opt_mle, p_cal)
+      S_mle_0 = info_ll_0(opt_mle, p_cal)
     } else {
       if( p_cal$opt_B ){
         if( is.null(t_cal) ){
           stop(paste("List t_cal must be provided for bounded",
                      " optimization.",sep=""))
         }
-        p_cal$Sigma_mle_0 = obs_info_0(p_cal, mle, imle=TRUE,
-                                       t_cal=t_cal)
+        S_mle_0 = obs_info_0(p_cal, mle, imle=TRUE,
+                             t_cal=t_cal)
       } else {
-        p_cal$Sigma_mle_0 = obs_info_0(p_cal, mle, imle=TRUE)
+        S_mle_0 = obs_info_0(p_cal, mle, imle=TRUE)
       }
     }
     # Print MLE
@@ -331,8 +324,19 @@ calc_mle_0 = function(p_cal,gdir,adir,f0,nst=10,ncor=1,ci_lev=0.95,
     cat("\n")
     # Indicator of prior distribution parameters
     p_cal$iPrior = FALSE
+    # Grouped both-scale (optimization + native) extraction of the event MLE,
+    # with its co-located UQ. Stage-2 keys (est$mle_0 / $mle_0$uq)
+    # so it does NOT overwrite the stage-1 calibration est$mle in a 2-stage run.
+    # Done BEFORE print_ss_0 so the streamlined event summary can source native
+    # values + SE/CI from it (theta0; calp is fixed from the calibration stage).
+    p_cal$est$mle_0 = tryCatch(extract_estimates(mle$par, p_cal, "event"),
+                               error=function(e){
+                                 warning("extract_estimates (event MLE est$mle_0) failed: ", conditionMessage(e), call.=FALSE)
+                                 NULL
+                               })
+    if( !is.null(p_cal$est$mle_0) ){ p_cal$est$mle_0$uq = S_mle_0 }
     xmle = mle$par
-    if( p_cal$ncalp > 0 ){ xmle = c(xmle,p_cal$mle_calp) }
+    if( p_cal$ncalp > 0 ){ xmle = c(xmle, est_opt(p_cal$est$mle, "calp")) }
     p_cal = print_ss_0(xmle, p_cal, ci=ci_lev)
   }
 

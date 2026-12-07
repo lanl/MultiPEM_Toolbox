@@ -228,7 +228,8 @@ prepare_new_job <- function(job_root, test) {
     if (length(components) >= 2L &&
         components[[2L]] %in% c(
           "Runfile", "Bayes", "Bayes-Backends", "MultiPhenomenology",
-          "Parallel", "Prediction", "Profile", "Imputation"
+          "Parallel", "Prediction", "Profile", "Imputation",
+          "Complete", "Calp"
         )) {
       smoke_root <- file.path(group_root, "Smoke", "Runfiles")
       copy_contents(file.path(repo_root, "Code"), file.path(smoke_root, "Code"))
@@ -269,6 +270,16 @@ prepare_new_job <- function(job_root, test) {
             file.path(app_root, case)
           )
         }
+      }
+      if (identical(components[[2L]], "Calp")) {
+        if (!identical(group, "IYDT")) {
+          fail("Calp application staging is currently defined only for IYDT")
+        }
+        calp_case <- file.path("Seismic", "I-SUGAR-hob-0-c2n")
+        copy_contents(
+          file.path(repo_root, "Runfiles", mapping$smoke_runfiles, calp_case),
+          file.path(app_root, calp_case)
+        )
       }
     }
   }

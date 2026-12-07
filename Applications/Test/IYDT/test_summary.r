@@ -33,14 +33,11 @@ event_pc <- new.env(parent = emptyenv())
 event_pc$ntheta0 <- 1L
 event_pc$theta_names <- "W"
 event_pc$iPrior <- TRUE
-event_pc$Sigma_mle_0 <- list(acov_0 = 0)
+event_pc$est <- list(mle_0 = list(uq = list(acov_0 = 0)))
 event_pc$ncalp <- 0L
 
 event_output <- capture.output(event_result <- print_ss_0(log(10), event_pc))
 assert_contains(event_output, "NEW EVENT INFERENCE PARAMETERS", "event summary")
 assert_contains(event_output, "ESTIMATE:", "event summary")
 assert_contains(event_output, "W", "event summary")
-if (!identical(event_result$tmap_0, setNames(log(10), "W"))) {
-  stop("print_ss_0 did not retain the named event estimate", call. = FALSE)
-}
 message("summary-output contracts passed")

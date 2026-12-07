@@ -80,10 +80,10 @@ R CMD BATCH tests.r tests.out &
 The trailing `&` returns the shell prompt while the suite runs. Follow progress
 with `tail -f tests.out` and wait for completion before assessing results.
 
-The runner sources `forward.r`, `forward_0.r`, `jacobian.r`, and
-`jacobian_0.r` before executing its cases. It writes `.RData` and `tests.out`
-in the suite directory. Keep generated files out of the canonical tree when a
-clean checkout is required; the Docker workflow does this automatically.
+The runner sources `forward.r` and `jacobian.r` before executing its cases.
+It writes `.RData` and `tests.out` in the suite directory. Keep generated
+files out of the canonical tree when a clean checkout is required; the
+Docker workflow does this automatically.
 
 A successful test requires a zero process exit status. Preserve any pristine
 benchmark or calibration `.RData` separately before using a workspace for an

@@ -123,26 +123,11 @@ source(paste(gen_dir,"/calc_mle_0.r",sep=""))
 # Set seed for repeatability of analysis
 set.seed(631)
 
-# Names of forward models for each response
-# by phenomenology
-fm0 = vector("list",length(Rh))
-fm0[[1]] = c("f0_s","f0_s")
-fm0[[2]] = c("f0_a","f0_a")
-fm0[[3]] = c("f0_o","f0_o")
-fm0[[4]] = c("f0_c","f0_c")
+# Forward models + jacobians are reused from the calibration stage
+# (p_cal$h[[hh]]$f / $g); stage 2 no longer declares separate f0/g0.
 
 # Indicate if forward model gradients provided
 igrad = TRUE
-
-if( igrad ){
-  # Names of forward model gradients for each response
-  # by phenomenology
-  gfm0 = vector("list",length(Rh))
-  gfm0[[1]] = c("g0_s","g0_s")
-  gfm0[[2]] = c("g0_a","g0_a")
-  gfm0[[3]] = c("g0_o","g0_o")
-  gfm0[[4]] = c("g0_c","g0_c")
-} else { gfm0 = NULL }
 
 # Specify number of starting values for optimization
 nstart = 30
@@ -179,9 +164,9 @@ mle_grad_ck = TRUE
 parallel_plan = "multicore"
 
 # MLE calculations
-p_cal = calc_mle_0(p_cal,gen_dir,app_dir,fm0,nst=nstart,ncor=ncores_mle,
+p_cal = calc_mle_0(p_cal,gen_dir,app_dir,nst=nstart,ncor=ncores_mle,
                    ci_lev=ci_lev,igrad=igrad,bfgs=bfgs,
-                   igrck=mle_grad_ck,t_cal=t_cal,g0=gfm0,
+                   igrck=mle_grad_ck,t_cal=t_cal,
                    fopt_in=opt_files_in,Xst=NULL,tst=tst,
                    fopt_out=opt_files_out,pl=parallel_plan)
 save.image()

@@ -25,19 +25,10 @@ y_eff <- function(h_s,tmin,beta)
   return(y_eff)
 }
 
-notExp <- function(x)
-{
-  f <- x
-  ind <- x > 1
-  f[ind] <- exp(1) * (x[ind]^2 + 1)/2
-  ind <- (x <= 1) & (x > -1)
-  f[ind] <- exp(x[ind])
-  ind <- (x <= -1)
-  x[ind] <- -x[ind]
-  f[ind] <- exp(1) * (x[ind]^2 + 1)/2
-  f[ind] <- 1/f[ind]
-  f
-}
+# notExp (and the rest of the reparametrization family) from the single toolbox
+# source, so no private copy lives here. gen_dir matches the sibling runMPEM.r.
+gen_dir <- "../../../Code"
+source(paste(gen_dir,"/transform.r",sep=""))
 
 data_cal <- read.csv("../../Data/optical_cal.csv")
 data_new <- read.csv("../../Data/optical_new.csv")

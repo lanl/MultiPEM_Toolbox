@@ -22,21 +22,11 @@
 
 print_ss = function(xfin, pc, ci=NULL, levels=NULL)
 {
-  # function to compute variances and correlations from
-  # elements of Cholesky factor
-  obs_err_cov = function(x,Rh)
-  {           
-    L_h = diag(exp(x[1:Rh]),nrow=Rh) 
-    x = x[-(1:Rh)]
-    if( Rh > 1 ){ L_h[upper.tri(L_h)] = x }
-    Sigma_h = t(L_h) %*% L_h
-    varp = diag(Sigma_h)
-    if( Rh > 1 ){
-      Sd_h = diag(1/sqrt(varp))
-      Corr_h = Sd_h %*% Sigma_h %*% Sd_h
-      return(c(varp,Corr_h[upper.tri(Corr_h)]))
-    } else { return(varp) }
-  }
+  # Native-scale obs-error variances + upper-triangular correlations are computed
+  # by the shared native_scale.r::obs_err_native (sourced into this frame by the
+  # driver, alongside the coef_native used above) -- the single definition of the
+  # Cholesky-factor -> (variances, correlations) math; used in the OBSERVATIONAL
+  # ERROR COVARIANCE section below.
 
   # Standard deviation from a vector of variances (the diagonal of an
   # information-matrix inverse). An ill-conditioned MLE/MAP information matrix
@@ -61,6 +51,16 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
   # objects in pc
   pnames = names(pc)
 
+  # Source the printed native values and the SE/CI covariance from the
+  # pre-computed p_cal$est (making it load-bearing): `est` is the component for
+  # this call -- posterior for a sample matrix, else MAP (iPrior) or MLE; `uq` is
+  # the co-located MLE covariance / observed-information for SE/CI. est_native()
+  # returns NULL when p_cal$est is absent (tryCatch-guarded hooks), in which case
+  # each section falls back to its inline computation, so output is unchanged.
+  est = if( !is.vector(xfin) ){ pc$est$post
+        } else if( isTRUE(pc$iPrior) ){ pc$est$map } else { pc$est$mle }
+  uq = pc$est$mle$uq
+
   # If xfin is a matrix and percentiles (levels) are provided,
   # extract them prior to collapsing xfin to the column mean
   # vector
@@ -74,40 +74,27 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
     print("NEW EVENT INFERENCE PARAMETERS")
     cat("\n")
     if( !is.vector(xfin) ){
-      stheta0 = as.matrix(sfin[,1:pc$ntheta0])
-      colnames(stheta0) = pc$theta_names
-      if( exists("itransform",where=pc,inherits=FALSE) ){
-        if( pc$itransform ){
+      # Native event parameters (posterior draws). Source the canonical native
+      # transform from est$post; fall back to the canonical row-wise transform
+      # (tau then pc$transform -- the SAME formula used by the point branch, the
+      # forward model, and extract_estimates) when p_cal$est is absent. This
+      # unifies the old inlined both-sided-bounded formula onto pc$transform.
+      stheta0 = est_native(est, "theta0")
+      if( is.null(stheta0) ){
+        stheta0 = as.matrix(sfin[,1:pc$ntheta0])
+        iit0 = exists("itransform",where=pc,inherits=FALSE) && pc$itransform
+        ibd0 = exists("itheta0_bounds",where=pc,inherits=FALSE)
+        if( iit0 || ibd0 ){
           for( ii in 1:nrow(stheta0) ){
-            stheta0[ii,] = pc$tau(stheta0[ii,],pc=pc)
+            v = stheta0[ii,]
+            if( iit0 ){ v = pc$tau(v,pc=pc) }
+            if( ibd0 ){ v = pc$transform(v,pc=pc) }
+            stheta0[ii,] = v
           }
         }
       }
-      if( exists("itheta0_bounds",where=pc,inherits=FALSE) ){
-        ith0_bds = pc$itheta0_bounds
-        if( length(ith0_bds[[1]]) > 0 ){
-          for( jj in ith0_bds[[1]] ){
-            stheta0[,jj] = pc$theta0_bounds[jj,1] +
-                           pc$notExp(stheta0[,jj])
-          }
-        }
-        if( length(ith0_bds[[2]]) > 0 ){
-          for( jj in ith0_bds[[2]] ){
-            stheta0[,jj] = pc$theta0_bounds[jj,2] -
-                           pc$notExp(stheta0[,jj])
-          }
-        }
-        if( length(ith0_bds[[3]]) > 0 ){
-          kk = 0
-          for( jj in ith0_bds[[3]] ){
-            tau = pc$notExp(stheta0[,jj])
-            kk = kk + 1
-            stheta0[,jj] = pc$theta0_bounds[jj,1] +
-                           pc$theta0_range[kk]*tau/(1+tau)
-          }
-        }
-      }
-      pc$tmpi_0 = stheta0
+      stheta0 = as.matrix(stheta0)
+      colnames(stheta0) = pc$theta_names
       print(paste("POSTERIOR MEAN: ",round(apply(stheta0,2,mean),2),
             sep=""))
       cat("\n")
@@ -130,29 +117,31 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
     } else {
       theta0_it = xfin[1:pc$ntheta0]
       names(theta0_it) = pc$theta_names
-      theta0 = theta0_it
-      iit = FALSE
-      if( exists("itransform",where=pc,inherits=FALSE) ){
-        if( pc$itransform ){
-          iit = TRUE
-          theta0 = pc$tau(theta0, pc=pc)
+      # iit flags that a transform is in force (drives the CI propagation below).
+      iit = ( exists("itransform",where=pc,inherits=FALSE) && pc$itransform ) ||
+            exists("itheta0_bounds",where=pc,inherits=FALSE)
+      # Native estimate: source from est; fall back to the canonical inline
+      # transform (tau then pc$transform) when p_cal$est is absent.
+      theta0 = est_native(est, "theta0")
+      if( is.null(theta0) ){
+        theta0 = theta0_it
+        if( exists("itransform",where=pc,inherits=FALSE) ){
+          if( pc$itransform ){ theta0 = pc$tau(theta0, pc=pc) }
+        }
+        if( exists("itheta0_bounds",where=pc,inherits=FALSE) ){
+          theta0 = pc$transform(theta0, pc=pc)
         }
       }
-      if( exists("itheta0_bounds",where=pc,inherits=FALSE) ){
-        iit = TRUE
-        theta0 = pc$transform(theta0, pc=pc)
-      }
-      if( !pc$iPrior ){ pc$tmle_0 = theta0
-      } else { pc$tmap_0 = theta0 }
+      names(theta0) = pc$theta_names
       print("ESTIMATE: ")
       cat("\n")
       print(round(theta0,2))
       cat("\n")
-      if( pc$Sigma_mle_0$acov_0 > 0 && !pc$iPrior ){
-        if( pc$Sigma_mle_0$acov_0 >= 1 ){
+      if( uq$acov_0 > 0 && !pc$iPrior ){
+        if( uq$acov_0 >= 1 ){
           print("STANDARD DEVIATION FIXED MODEL PARAMETERS: ")
           cat("\n")
-          theta0_sd_0 = safe_sd(diag(pc$Sigma_mle_0$II_nev_0))
+          theta0_sd_0 = safe_sd(diag(uq$II_nev_0))
           names(theta0_sd_0) = pc$theta_names
           print(round(theta0_sd_0,2))
           cat("\n")
@@ -160,16 +149,16 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
           cat("\n")
           if( pc$ntheta0 > 1 ){ ISD_nev_0 = diag(1/theta0_sd_0)
           } else { ISD_nev_0 = 1/theta0_sd_0 }
-          C_nev_0 = ISD_nev_0 %*% pc$Sigma_mle_0$II_nev_0 %*% ISD_nev_0
+          C_nev_0 = ISD_nev_0 %*% uq$II_nev_0 %*% ISD_nev_0
           rownames(C_nev_0) = pc$theta_names
           colnames(C_nev_0) = pc$theta_names
           print(round(as.matrix(C_nev_0),2))
           cat("\n")
         }
-        if( pc$Sigma_mle_0$acov_0 == 2 ){
+        if( uq$acov_0 == 2 ){
           print("STANDARD DEVIATION: ")
           cat("\n")
-          theta0_sd = safe_sd(diag(pc$Sigma_mle_0$II_nev))
+          theta0_sd = safe_sd(diag(uq$II_nev))
           names(theta0_sd) = pc$theta_names
           print(round(theta0_sd,2))
           cat("\n")
@@ -177,7 +166,7 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
           cat("\n")
           if( pc$ntheta0 > 1 ){ ISD_nev = diag(1/theta0_sd)
           } else { ISD_nev = 1/theta0_sd }
-          C_nev = ISD_nev %*% pc$Sigma_mle_0$II_nev %*% ISD_nev
+          C_nev = ISD_nev %*% uq$II_nev %*% ISD_nev
           rownames(C_nev) = pc$theta_names
           colnames(C_nev) = pc$theta_names
           print(round(as.matrix(C_nev),2))
@@ -186,12 +175,12 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
         if( !is.null(ci) ){
           for( qq in 1:length(ci) ){
             z_alpha = qnorm((1-ci[qq])/2,lower.tail=FALSE)
-            if( pc$Sigma_mle_0$acov_0 >= 1 ){
+            if( uq$acov_0 >= 1 ){
               if( iit ){
                 lb_0 = theta0_it -
-                       z_alpha*safe_sd(diag(pc$Sigma_mle_0$II_nev_0_it))
+                       z_alpha*safe_sd(diag(uq$II_nev_0_it))
                 ub_0 = theta0_it +
-                       z_alpha*safe_sd(diag(pc$Sigma_mle_0$II_nev_0_it))
+                       z_alpha*safe_sd(diag(uq$II_nev_0_it))
                 if( exists("itransform",where=pc,inherits=FALSE) ){
                   if( pc$itransform ){
                     bmat = rbind(lb_0,ub_0)
@@ -217,9 +206,9 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
                 }
               } else {
                 lb_0 = theta0 -
-                       z_alpha*safe_sd(diag(pc$Sigma_mle_0$II_nev_0))
+                       z_alpha*safe_sd(diag(uq$II_nev_0))
                 ub_0 = theta0 +
-                       z_alpha*safe_sd(diag(pc$Sigma_mle_0$II_nev_0))
+                       z_alpha*safe_sd(diag(uq$II_nev_0))
               }
               print(paste(100*ci[qq],"%: ",
                           "CONFIDENCE INTERVAL FIXED MODEL PARAMETERS:",
@@ -230,12 +219,12 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
               print(round(ci_mat_0,2))
               cat("\n")
             }
-            if( pc$Sigma_mle_0$acov_0 == 2 ){
+            if( uq$acov_0 == 2 ){
               if( iit ){
                 lb = theta0_it -
-                     z_alpha*safe_sd(diag(pc$Sigma_mle_0$II_nev_it))
+                     z_alpha*safe_sd(diag(uq$II_nev_it))
                 ub = theta0_it +
-                     z_alpha*safe_sd(diag(pc$Sigma_mle_0$II_nev_it))
+                     z_alpha*safe_sd(diag(uq$II_nev_it))
                 if( exists("itransform",where=pc,inherits=FALSE) ){
                   if( pc$itransform ){
                     bmat = rbind(lb,ub)
@@ -260,8 +249,8 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
                   ub = pc$transform(ub, pc=pc)
                 }
               } else {
-                lb = theta0 - z_alpha*safe_sd(diag(pc$Sigma_mle_0$II_nev))
-                ub = theta0 + z_alpha*safe_sd(diag(pc$Sigma_mle_0$II_nev))
+                lb = theta0 - z_alpha*safe_sd(diag(uq$II_nev))
+                ub = theta0 + z_alpha*safe_sd(diag(uq$II_nev))
               }
               print(paste(100*ci[qq],"%: ","CONFIDENCE INTERVAL:",
                           sep=""))
@@ -281,17 +270,18 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
 
   # print calibration inference parameters
   if( pc$ncalp > 0 ){
-    if( exists("nev",where=pc,inherits=FALSE) && pc$nev ){
-      Sigma_mle = pc$Sigma_mle_0
-    } else {
-      Sigma_mle = pc$Sigma_mle_cal
-    }
+    # Co-located MLE covariance / observed-information, resolved into uq at
+    # the top.
+    Sigma_mle = uq
     print("CALIBRATION INFERENCE PARAMETERS")
     cat("\n")
     if( !is.vector(xfin) ){
-      scalp = as.matrix(sfin[,1:pc$ncalp])
+      # Calibration parameters (native == optimization scale: identity). Source
+      # the draws from est$post; fall back to the raw columns when est is absent.
+      scalp = est_native(est, "calp")
+      if( is.null(scalp) ){ scalp = sfin[,1:pc$ncalp] }
+      scalp = as.matrix(scalp)
       colnames(scalp) = pc$cal_par_names
-      pc$mpi_calp = scalp
       print(paste("POSTERIOR MEAN: ",round(apply(scalp,2,mean),2),
             sep=""))
       cat("\n")
@@ -312,10 +302,10 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
       cat("\n")
       sfin = as.matrix(sfin[,-(1:pc$ncalp)])
     } else {
-      calp = xfin[1:pc$ncalp]
+      # Calibration point estimate (identity native) from est; fall back inline.
+      calp = est_native(est, "calp")
+      if( is.null(calp) ){ calp = xfin[1:pc$ncalp] }
       names(calp) = pc$cal_par_names
-      if( !pc$iPrior ){ pc$mle_calp = calp
-      } else { pc$map_calp = calp }
       print("ESTIMATE: ")
       cat("\n")
       print(round(calp,2))
@@ -404,11 +394,13 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
             if( !is.null(levels) ){
               cat("\t")
               qbetar = qbeta[,1:pc$h[[hh]]$pbeta[rr]]
-              if( "Phen" %in% pnamesh &&
-                  pc$h[[hh]]$Phen == "Optical" ){
-                qbetar[,3] = notExp(qbetar[,3])
-                qbetar[,4] = notExp(qbetar[,4])
-              }
+              # Native reparametrized coefficients (coefficient-transform spec,
+              # Option A): source the per-(hh,rr) draws from est$post; fall back to
+              # the inline coef_native conversion when p_cal$est is absent.
+              bn = est_native(est, "beta", hh, rr)
+              qbetar = if( is.null(bn) ){
+                         coef_native(qbetar, pc$h[[hh]]$beta_transform, pc)
+                       } else { bn }
               print(paste("POSTERIOR MEAN: ",round(apply(as.matrix(
                     qbetar),2,mean),2),sep=""))
               cat("\n")
@@ -424,11 +416,10 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
             } else {
               cat("\t")
               betar = beta[1:pc$h[[hh]]$pbeta[rr]]
-              if( "Phen" %in% pnamesh &&
-                  pc$h[[hh]]$Phen == "Optical" ){
-                betar[3] = notExp(betar[3])
-                betar[4] = notExp(betar[4])
-              }
+              bn = est_native(est, "beta", hh, rr)
+              betar = if( is.null(bn) ){
+                        coef_native(betar, pc$h[[hh]]$beta_transform, pc)
+                      } else { bn }
               print(round(betar,2))
               beta = beta[-(1:pc$h[[hh]]$pbeta[rr])]
               cat("\n")
@@ -467,10 +458,13 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
               if( !is.null(levels) ){
                 cat("\t")
                 qbetatr = qbetat[,1:pc$h[[hh]]$pbetat[[tt]][rr]]
-                if( "Phen" %in% pnamesh &&
-                    pc$h[[hh]]$Phen == "Seismic" ){
-                  qbetatr[,3] = -notExp(qbetatr[,3])
-                }
+                # Native reparametrized coefficients (coefficient-transform spec,
+                # Option A): source the per-(hh,rr,tt) draws from est$post; fall
+                # back to the inline coef_native conversion when p_cal$est absent.
+                bn = est_native(est, "betat", hh, rr, tt)
+                qbetatr = if( is.null(bn) ){
+                            coef_native(qbetatr, pc$h[[hh]]$betat_transform, pc)
+                          } else { bn }
                 print(paste("POSTERIOR MEAN: ",round(apply(as.matrix(
                             qbetatr),2,mean),2),sep=""))
                 cat("\n")
@@ -487,10 +481,10 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
               } else {
                 cat("\t")
                 betatr = betat[1:pc$h[[hh]]$pbetat[[tt]][rr]]
-                if( "Phen" %in% pnamesh &&
-                    pc$h[[hh]]$Phen == "Seismic" ){
-                  betatr[3] = -notExp(betatr[3])
-                }
+                bn = est_native(est, "betat", hh, rr, tt)
+                betatr = if( is.null(bn) ){
+                           coef_native(betatr, pc$h[[hh]]$betat_transform, pc)
+                         } else { bn }
                 print(round(betatr,2))
                 betat = betat[-(1:pc$h[[hh]]$pbetat[[tt]][rr])]
                 cat("\n")
@@ -520,12 +514,16 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
             cat("\n")
             if( !is.null(levels) ){
               cat("\t")
-              print(paste("POSTERIOR MEAN: ",round(apply(as.matrix(
-                    exp(sfin[,1:pc$h[[hh]]$pvc_1[rr]])),2,mean),4),
+              # Native (exp-scale) source variance draws from est$post; fall back
+              # to the inline exp() when p_cal$est is absent.
+              vn = est_native(est, "vc_1", hh, rr)
+              vmat = if( is.null(vn) ){
+                       as.matrix(exp(sfin[,1:pc$h[[hh]]$pvc_1[rr]]))
+                     } else { vn }
+              print(paste("POSTERIOR MEAN: ",round(apply(vmat,2,mean),4),
                     sep=""))
               cat("\n")
-              qfin = apply(as.matrix(exp(sfin[,1:pc$h[[hh]]$pvc_1[rr]])),
-                           2,quantile,probs=levels)
+              qfin = apply(vmat,2,quantile,probs=levels)
               for( qq in 1:nlevels ){
                 cat("\t")
                 print(paste("LEVEL ",100*levels[qq],"%: ",
@@ -535,7 +533,10 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
               sfin = as.matrix(sfin[,-(1:pc$h[[hh]]$pvc_1[rr])])
             } else {
               cat("\t")
-              print(round(exp(xfin[1:pc$h[[hh]]$pvc_1[rr]]),4))
+              vn = est_native(est, "vc_1", hh, rr)
+              vvec = if( is.null(vn) ){ exp(xfin[1:pc$h[[hh]]$pvc_1[rr]])
+                     } else { vn }
+              print(round(vvec,4))
               xfin = xfin[-(1:pc$h[[hh]]$pvc_1[rr])]
               cat("\n")
             }
@@ -556,12 +557,16 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
             cat("\n")
             if( !is.null(levels) ){
               cat("\t")
-              print(paste("POSTERIOR MEAN: ",round(apply(as.matrix(
-                    exp(sfin[,1:pc$h[[hh]]$pvc_2[rr]])),2,mean),4),
+              # Native (exp-scale) path variance draws from est$post; fall back to
+              # the inline exp() when p_cal$est is absent.
+              vn = est_native(est, "vc_2", hh, rr)
+              vmat = if( is.null(vn) ){
+                       as.matrix(exp(sfin[,1:pc$h[[hh]]$pvc_2[rr]]))
+                     } else { vn }
+              print(paste("POSTERIOR MEAN: ",round(apply(vmat,2,mean),4),
                     sep=""))
               cat("\n")
-              qfin = apply(as.matrix(exp(sfin[,1:pc$h[[hh]]$pvc_2[rr]])),
-                           2,quantile,probs=levels)
+              qfin = apply(vmat,2,quantile,probs=levels)
               for( qq in 1:nlevels ){
                 cat("\t")
                 print(paste("LEVEL ",100*levels[qq],"%: ",
@@ -571,7 +576,10 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
               sfin = as.matrix(sfin[,-(1:pc$h[[hh]]$pvc_2[rr])])
             } else {
               cat("\t")
-              print(round(exp(xfin[1:pc$h[[hh]]$pvc_2[rr]]),4))
+              vn = est_native(est, "vc_2", hh, rr)
+              vvec = if( is.null(vn) ){ exp(xfin[1:pc$h[[hh]]$pvc_2[rr]])
+                     } else { vn }
+              print(round(vvec,4))
               xfin = xfin[-(1:pc$h[[hh]]$pvc_2[rr])]
               cat("\n")
             }
@@ -589,10 +597,15 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
     cat("\n")
     ncpar = pc$h[[hh]]$Rh*(pc$h[[hh]]$Rh+1)/2
     if( !is.null(levels) ){
-      qfin = NULL
-      for( qq in 1:nrow(sfin) ){
-        cfin = obs_err_cov(as.matrix(sfin[qq,1:ncpar]),pc$h[[hh]]$Rh)
-        qfin = rbind(qfin,cfin)
+      # Native obs-error draws (variances + upper-tri correlations) from est$post;
+      # fall back to the inline per-draw obs_err_native loop when est is absent.
+      qfin = est_native(est, "eps", hh)
+      if( is.null(qfin) ){
+        qfin = NULL
+        for( qq in 1:nrow(sfin) ){
+          cfin = obs_err_native(as.matrix(sfin[qq,1:ncpar]),pc$h[[hh]]$Rh)
+          qfin = rbind(qfin,cfin)
+        }
       }
       qfin_mu = apply(as.matrix(qfin),2,mean)
       print("POSTERIOR MEAN:")
@@ -631,7 +644,9 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
         }
       }
     } else {
-      cfin = obs_err_cov(xfin[1:ncpar],pc$h[[hh]]$Rh)
+      # Native obs-error point from est; fall back to inline obs_err_native.
+      cfin = est_native(est, "eps", hh)
+      if( is.null(cfin) ){ cfin = obs_err_native(xfin[1:ncpar],pc$h[[hh]]$Rh) }
       xfin = xfin[-(1:ncpar)]
       print("Variances")
       cat("\n")
@@ -653,7 +668,12 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
     print("FGSN PRIOR PARAMETERS")
     cat("\n")
     if( !is.null(levels) ){
-      cfin = cbind(sfin[,1],exp(sfin[,2]),sfin[,3:pc$p_fgsn])
+      # Native FGSN draws (Alpha identity, LambdaSq exp, Omega identity) from
+      # est$post; fall back to the inline cbind when p_cal$est is absent.
+      cfin = est_native(est, "fgsn")
+      if( is.null(cfin) ){
+        cfin = cbind(sfin[,1],exp(sfin[,2]),sfin[,3:pc$p_fgsn])
+      }
       qfin_mu = apply(as.matrix(cfin),2,mean)
       print("POSTERIOR MEAN:")
       cat("\n")
@@ -682,9 +702,12 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
       }
       sfin = as.matrix(sfin[,-(1:pc$p_fgsn)])
     } else {
-      print(paste("Alpha = ",round(xfin[1],2),sep=""))
-      print(paste("Lambda squared = ",round(exp(xfin[2]),2),sep=""))
-      print(paste("Omega = ",round(xfin[3:pc$p_fgsn],2),sep=""))
+      # Native FGSN point (Alpha, LambdaSq=exp, Omega) from est; fall back inline.
+      fn = est_native(est, "fgsn")
+      if( is.null(fn) ){ fn = c(xfin[1],exp(xfin[2]),xfin[3:pc$p_fgsn]) }
+      print(paste("Alpha = ",round(fn[1],2),sep=""))
+      print(paste("Lambda squared = ",round(fn[2],2),sep=""))
+      print(paste("Omega = ",round(fn[-(1:2)],2),sep=""))
       xfin = xfin[-(1:pc$p_fgsn)]
       cat("\n")
     }
@@ -709,10 +732,14 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
             cat("\n")
             if( !is.null(levels) ){
               cat("\t")
+              # Native (exp-scale) VC-prior-scale draws from est$post; fall back to
+              # the inline exp() when p_cal$est is absent.
+              an = est_native(est, "A", hh, rr)
+              avec = if( is.null(an) ){ exp(sfin[,1]) } else { an[,1] }
               print(paste("POSTERIOR MEAN: ",
-                          round(mean(exp(sfin[,1])),2),sep=""))
+                          round(mean(avec),2),sep=""))
               cat("\n")
-              qfin = quantile(exp(sfin[,1]),probs=levels)
+              qfin = quantile(avec,probs=levels)
               for( qq in 1:nlevels ){
                 cat("\t")
                 print(paste("LEVEL ",100*levels[qq],"%: ",
@@ -722,7 +749,8 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
               sfin = as.matrix(sfin[,-1])
             } else {
               cat("\t")
-              print(round(exp(xfin[1]),2))
+              an = est_native(est, "A", hh, rr)
+              print(round(if( is.null(an) ){ exp(xfin[1]) } else { an },2))
               xfin = xfin[-1]
               cat("\n")
             }

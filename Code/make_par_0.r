@@ -103,7 +103,7 @@ pc_0 = function(xfin, pc)
           # initialize source covariate matrices
           Z1_0 = pc$h[[hh]]$Z1[[nsource]][[rr]]
           # initialize source bias term covariance matrices
-          Sigma_hr1 = Diagonal(pvc_1,exp(vc1_all[1:pvc_1]))
+          Sigma_hr1 = Diagonal(pvc_1,vc_native(vc1_all[1:pvc_1]))
           vc1_all = vc1_all[-(1:pvc_1)]
           # construct source variance component covariance matrices
           Xi_h01[[rr]] = Z1_0 %*% Sigma_hr1 %*% t(Z1_0)
@@ -124,7 +124,7 @@ pc_0 = function(xfin, pc)
           # initialize path levels
           nplev_0 = pc$h[[hh]]$nplev[nsource_gp,rr]
           # initialize path bias term covariance matrices
-          Sigma_hr2 = Diagonal(pvc_2,exp(vc2_all[1:pvc_2]))
+          Sigma_hr2 = Diagonal(pvc_2,vc_native(vc2_all[1:pvc_2]))
           vc2_all = vc2_all[-(1:pvc_2)]
           # construct path variance component covariance
           # matrices
@@ -136,13 +136,11 @@ pc_0 = function(xfin, pc)
         }
       }
     }
-    # construct observational error covariance matrices
-    L_h = Diagonal(Rh,exp(xfin[1:Rh]))
-    xfin = xfin[-(1:Rh)]
-    if( Rh > 1 ){
-      L_h[upper.tri(L_h)] = xfin[1:choose(Rh,2)]
-      xfin = xfin[-(1:choose(Rh,2))]
-    }
+    # construct observational error covariance via the shared native_scale
+    # Cholesky-factor constructor, consuming those entries from the remainder.
+    neps = Rh + if( Rh > 1 ){ choose(Rh,2) } else { 0 }
+    L_h = chol_factor(xfin[1:neps], Rh, sparse=TRUE)
+    xfin = xfin[-(1:neps)]
     Sigma_h = t(L_h) %*% L_h
     # calculate model covariance matrix
     Omega = Matrix(0,n_h0_tot,n_h0_tot,sparse=FALSE,doDiag=FALSE)

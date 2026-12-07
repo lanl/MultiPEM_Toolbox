@@ -72,7 +72,11 @@ f_s <- function(zeta, params)
   t1 <- w_s+c_s
   y_s <- y_s+beta[2]*(X[,"lRange"]-t1)
   h_s <- X[,"HOB"]/exp(t1)
-  y_s <- y_s-params$notExp(beta[3])/(1+exp(-beta[4]*h_s-beta[5]))
+  # notExp-reparametrized coefficient index from the coefficient-transform spec
+  # (merged beta_t space via params$coef_reparam). The sign is intrinsic to
+  # the physics (the subtraction below).
+  ri <- params$coef_reparam[[1]]$idx
+  y_s <- y_s-params$notExp(beta[ri])/(1+exp(-beta[4]*h_s-beta[5]))
   if (params$iresp) { y_s <- y_s+t1 }
   names(y_s) <- NULL
 
@@ -186,8 +190,12 @@ f_o <- function(zeta, params)
   y_s <- beta[1]+beta[2]*X[,"W"]
   w_s <- X[,"W"]*params$yield_scaling
   h_s <- X[,"HOB"]*exp(-w_s)
-  t1 <- 1+params$notExp(beta[3])*
-          exp(-(h_s/params$notExp(beta[4]))^2)
+  # notExp-reparametrized coefficient indices from the coefficient-transform spec
+  # (merged beta_t space via params$coef_reparam).
+  i1 <- params$coef_reparam[[1]]$idx
+  i2 <- params$coef_reparam[[2]]$idx
+  t1 <- 1+params$notExp(beta[i1])*
+          exp(-(h_s/params$notExp(beta[i2]))^2)
   y_s <- y_s + log(t1)
   names(y_s) <- NULL
 
@@ -238,18 +246,4 @@ f_c <- function(zeta, params)
   names(y_s) <- NULL
 
   return(y_s)
-}
-
-notExp <- function(x)
-{
-  f <- x
-  ind <- x > 1
-  f[ind] <- exp(1) * (x[ind]^2 + 1)/2
-  ind <- (x <= 1) & (x > -1)
-  f[ind] <- exp(x[ind])
-  ind <- (x <= -1)
-  x[ind] <- -x[ind]
-  f[ind] <- exp(1) * (x[ind]^2 + 1)/2
-  f[ind] <- 1/f[ind]
-  f
 }

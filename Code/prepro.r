@@ -133,6 +133,17 @@ prepro = function(gdir,adir,rdir,cdir,Rh,pbeta,bopt=FALSE,nev=FALSE,
   p_cal$inv_transform = inv_transform
   p_cal$notLog = notLog
 
+  # Shared native-scale constructors: attach cov_from_chol / vc_native onto p_cal
+  # so the prediction path (predict.r) -- which runs from a loaded .RData without
+  # sourcing native_scale.r -- reaches the single Cholesky-covariance / variance-
+  # component definition (mirrors p_cal$notExp above).
+  source(paste(gdir,"/native_scale.r",sep=""),local=TRUE)
+  p_cal$cov_from_chol = cov_from_chol
+  p_cal$vc_native = vc_native
+  p_cal$coef_reparam_merged = coef_reparam_merged
+  # per-run memoization cache for coef_reparam_merged (keyed by hh:rr:tt:...)
+  p_cal$coef_reparam_cache = new.env(parent = emptyenv())
+
   # Code for inclusion of new event data in combined analysis
   if( nev ){
     p_cal$nev = TRUE

@@ -22,7 +22,7 @@
 
 source("../../../Code/predict.r")
 
-pred_mle = predict(c(p_cal$mle,p_cal$mle_cal), p_cal)
+pred_mle = predict(c((if(!is.null(p_cal$est$mle_0)) p_cal$est$mle_0 else p_cal$est$mle)$opt,p_cal$est$mle$opt), p_cal)
 
 ms_sources_1 = vector("list",2)
 pch_1 = vector("list",2)

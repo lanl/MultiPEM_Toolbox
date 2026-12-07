@@ -17,12 +17,12 @@
 
 # directory to forward models and jacobians
 adir = "../Code"
+gdir = "../../Code"
 
 # source forward models and jacobians
 source(paste(adir,"/forward.r",sep=""),local=TRUE)
-source(paste(adir,"/forward_0.r",sep=""),local=TRUE)
 source(paste(adir,"/jacobian.r",sep=""),local=TRUE)
-source(paste(adir,"/jacobian_0.r",sep=""),local=TRUE)
+source(paste(gdir,"/transform.r",sep=""),local=TRUE)
 
 # directory to test files
 tdir = "../Test"
@@ -48,19 +48,9 @@ cat("\n")
 source(paste(tdir,"/test_rom_s1a_v.r",sep=""),local=TRUE)
 cat("\n")
 
-print("***** test_rom_s2_d-0.r *****")
-cat("\n")
-source(paste(tdir,"/test_rom_s2_d-0.r",sep=""),local=TRUE)
-cat("\n")
-
 print("***** test_rom_s2_d.r *****")
 cat("\n")
 source(paste(tdir,"/test_rom_s2_d.r",sep=""),local=TRUE)
-cat("\n")
-
-print("***** test_rom_s2_v-0.r *****")
-cat("\n")
-source(paste(tdir,"/test_rom_s2_v-0.r",sep=""),local=TRUE)
 cat("\n")
 
 print("***** test_rom_s2_v.r *****")
@@ -68,29 +58,14 @@ cat("\n")
 source(paste(tdir,"/test_rom_s2_v.r",sep=""),local=TRUE)
 cat("\n")
 
-print("***** test_rom_s2a_d-0.r *****")
-cat("\n")
-source(paste(tdir,"/test_rom_s2a_d-0.r",sep=""),local=TRUE)
-cat("\n")
-
 print("***** test_rom_s2a_d.r *****")
 cat("\n")
 source(paste(tdir,"/test_rom_s2a_d.r",sep=""),local=TRUE)
 cat("\n")
 
-print("***** test_rom_s2a_v-0.r *****")
-cat("\n")
-source(paste(tdir,"/test_rom_s2a_v-0.r",sep=""),local=TRUE)
-cat("\n")
-
 print("***** test_rom_s2a_v.r *****")
 cat("\n")
 source(paste(tdir,"/test_rom_s2a_v.r",sep=""),local=TRUE)
-cat("\n")
-
-print("***** test_rom_s3_d-0.r *****")
-cat("\n")
-source(paste(tdir,"/test_rom_s3_d-0.r",sep=""),local=TRUE)
 cat("\n")
 
 print("***** test_rom_s3_d.r *****")

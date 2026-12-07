@@ -34,10 +34,14 @@ group maps `../Test/IYDT` to `Code/IYDT-gsrp` and `Test/IYDT` through
 
 The supplied application uses these conventional filenames:
 
-- `forward.r` and `forward_0.r` for calibration/complete and event forward
-  models;
-- `jacobian.r` and `jacobian_0.r` for their analytical derivatives;
+- `forward.r` for calibration/complete and event forward models (stage-2
+  event evaluation reuses the same `f_*` functions via the unified calling
+  convention);
+- `jacobian.r` for their analytical derivatives;
 - `transform.r` for optional bounded-parameter transformations;
+- `coef_transform.r` (optional) declaring which forward-model coefficients are
+  reparametrized (e.g. via `notExp`), keyed by forward-model name, so native-scale
+  reporting and extraction apply exactly the transform the forward model does;
 - `lp_*.r` and `glp_*.r` for log priors and gradients; and
 - `print_sumstats.r` and `print_sumstats_0.r` for application-specific output.
 

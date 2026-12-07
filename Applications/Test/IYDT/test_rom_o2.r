@@ -31,6 +31,7 @@ psim$X <- X # known covariates
 psim$cal <- FALSE # indicator of global calibration parameters
 psim$notExp <- notExp # transformation to positive reals
 psim$dnotExp <- dnotExp # derivative of notExp
+psim$coef_reparam <- list(list(idx = 3L, sign = 1), list(idx = 4L, sign = 1)) # optical coef-reparam spec
 
 nsim <- 5 # number of test betas
 for(ii in 1:nsim){

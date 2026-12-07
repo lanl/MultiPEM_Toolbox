@@ -84,6 +84,9 @@ calc_bayes_cal = function(p_cal,gdir,adir,nst=10,nburn=10000,
 
   # diagnostics: parameter labels, conditioning report (MAP information),
   # and MCMC convergence (R-hat/ESS) reporting
+  source(paste(gdir,"/param_blocks.r",sep=""),local=TRUE)
+  source(paste(gdir,"/native_scale.r",sep=""),local=TRUE)
+  source(paste(gdir,"/extract_estimates.r",sep=""),local=TRUE)
   source(paste(gdir,"/param_labels.r",sep=""),local=TRUE)
   source(paste(gdir,"/conditioning_report.r",sep=""),local=TRUE)
   source(paste(gdir,"/mcmc_convergence.r",sep=""),local=TRUE)
@@ -203,23 +206,19 @@ calc_bayes_cal = function(p_cal,gdir,adir,nst=10,nburn=10000,
   # iA increments). The path component need NOT be nested within the source
   # component: a response can have path on while source is off, even in a
   # phenomenology whose other responses have source on.
+  # p_A counts (phenomenology, response) cells carrying a source or path VC;
+  # pb_vc_scale_cells() (param_blocks.r) is the single enumeration, shared with
+  # param_blocks()'s A-block emission and log_prior/glog_prior's iA increments.
   p_cal$p_A = 0
   if( !exists("A",where=p_cal,inherits=FALSE) ){
-    for( hh in 1:p_cal$H ){
-      for( rr in 1:p_cal$h[[hh]]$Rh ){
-        if( ( p_cal$pvc_1 > 0 && p_cal$h[[hh]]$pvc_1[rr] > 0 ) ||
-            ( p_cal$pvc_2 > 0 && p_cal$h[[hh]]$pvc_2[rr] > 0 ) ){
-          p_cal$p_A = p_cal$p_A + 1
-        }
-      }
-    }
+    p_cal$p_A = length(pb_vc_scale_cells(p_cal))
   }
 
   # total number of parameters (model + prior)
   npars = p_cal$nmpars + p_cal$p_fgsn + p_cal$p_A
 
   # starting values for parameters in MAP optimization
-  Xst = matrix(p_cal$mle_cal,nrow=1)
+  Xst = matrix(p_cal$est$mle$opt,nrow=1)
   p_cal$npars = p_cal$nmpars
   if( nst != nrow(p_cal$Xst) ){ nst = nrow(p_cal$Xst) }
   if( nst > 1 ){ Xst = rbind(Xst,p_cal$Xst[2:nst,,drop=FALSE]) }
@@ -357,7 +356,12 @@ calc_bayes_cal = function(p_cal,gdir,adir,nst=10,nburn=10000,
 
   # Additional information if convergence obtained
   if( map$convergence == 0 ){
-    p_cal$map_cal = unname(map$par)
+    # Grouped both-scale (optimization + native) extraction of the MAP.
+    p_cal$est$map = tryCatch(extract_estimates(map$par, p_cal, "calibration"),
+                             error=function(e){
+                               warning("extract_estimates (calibration MAP est$map) failed: ", conditionMessage(e), call.=FALSE)
+                               NULL
+                             })
     # Print MAP
     print("MAXIMUM A POSTERIORI SUMMARY")
     cat("\n")
@@ -726,7 +730,11 @@ calc_bayes_cal = function(p_cal,gdir,adir,nst=10,nburn=10000,
   }
 
   # Store posterior samples
-  p_cal$mpi = mpi
+  p_cal$est$post = tryCatch(extract_samples(mpi, p_cal, "calibration"),
+                            error=function(e){
+                              warning("extract_samples (calibration posterior est$post) failed: ", conditionMessage(e), call.=FALSE)
+                              NULL
+                            })
 
   # MCMC convergence report (per-parameter R-hat / ESS across the parallel
   # chains). Reconstructs the per-chain draw list from whichever sampler ran;

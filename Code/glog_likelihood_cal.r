@@ -37,19 +37,7 @@ gll_cal = function(x, pc)
       }
     }
     if( exists("itheta0_bounds",where=pc,inherits=FALSE) ){
-      ith0_bds = pc$itheta0_bounds
-      dtheta0_b = rep(1,pc$ntheta0)
-      if( length(ith0_bds[[1]]) > 0 ){
-        dtheta0_b[ith0_bds[[1]]] = pc$dnotExp(theta0[ith0_bds[[1]]])
-      }
-      if( length(ith0_bds[[2]]) > 0 ){
-        dtheta0_b[ith0_bds[[2]]] = -pc$dnotExp(theta0[ith0_bds[[2]]])
-      }
-      if( length(ith0_bds[[3]]) > 0 ){
-        tau = pc$notExp(theta0[ith0_bds[[3]]])
-        dtheta0_b[ith0_bds[[3]]] = pc$dnotExp(theta0[ith0_bds[[3]]])*
-                                   pc$theta0_range/(1+tau)^2
-      }
+      dtheta0_b = theta0_bound_jacobian(theta0, pc)
       theta0 = pc$transform(theta0, pc=pc)
     }
     x = x[-(1:pc$ntheta0)]
@@ -154,7 +142,7 @@ gll_cal = function(x, pc)
       for( rr in 1:Rh ){
         pvc_1 = pc$h[[hh]]$pvc_1[rr]
         if( pvc_1 > 0 ){
-          Sigma_hr1[[rr]] = Diagonal(pvc_1,exp(vc1_all[1:pvc_1]))
+          Sigma_hr1[[rr]] = Diagonal(pvc_1,vc_native(vc1_all[1:pvc_1]))
           vc1_all = vc1_all[-(1:pvc_1)]
         }
       }
@@ -166,19 +154,17 @@ gll_cal = function(x, pc)
       for( rr in 1:Rh ){
         pvc_2 = pc$h[[hh]]$pvc_2[rr]
         if( pvc_2 > 0 ){
-          Sigma_hr2[[rr]] = Diagonal(pvc_2,exp(vc2_all[1:pvc_2]))
+          Sigma_hr2[[rr]] = Diagonal(pvc_2,vc_native(vc2_all[1:pvc_2]))
           vc2_all = vc2_all[-(1:pvc_2)]
         }
       }
     }
-    # construct observational error
-    # covariance matrices
-    L_h = Diagonal(Rh,exp(x[1:Rh]))
-    x = x[-(1:Rh)]
-    if( Rh > 1 ){
-      L_h[upper.tri(L_h)] = x[1:choose(Rh,2)]
-      x = x[-(1:choose(Rh,2))]
-    }
+    # construct observational error covariance: build the Cholesky factor L_h
+    # via the shared native_scale constructor (L_h is reused below in the eps
+    # gradient), consume those entries from the remainder, then Sigma_h=t(L_h)L_h.
+    neps = Rh + if( Rh > 1 ){ choose(Rh,2) } else { 0 }
+    L_h = chol_factor(x[1:neps], Rh, sparse=TRUE)
+    x = x[-(1:neps)]
     Sigma_h = t(L_h) %*% L_h
 
     # number of emplacement conditions for phenomenology "hh"
@@ -371,6 +357,9 @@ gll_cal = function(x, pc)
               beta_t[pc$h[[hh]]$ibetatr[[(tt-1)*Rh+rr]]] = betatr
             }
             pm$pbeta = length(beta_t)
+            # merged-space coefficient-reparam spec for the forward model/jacobian
+            pm$coef_reparam = coef_reparam_merged(pc,hh,rr,tt,
+                                                  !is.null(betar),!is.null(betatr))
             if( "iResponse" %in% pnames ){
               pm$iresp = pc$h[[hh]]$iResponse[rr]
             }

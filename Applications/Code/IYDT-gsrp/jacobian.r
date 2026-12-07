@@ -76,8 +76,11 @@ g_s <- function(zeta, params)
   h_s <- X[,"HOB"]*t2
   t3 <- beta[4]*h_s+beta[5]
   t4 <- -1/(1+exp(-t3))
-  jbeta_s <- cbind(jbeta_s,params$dnotExp(beta[3])*t4)
-  t5 <- params$notExp(beta[3])*t4/(1+exp(t3))
+  # notExp-reparametrized coefficient index from the coefficient-transform spec
+  # (merged beta_t space via params$coef_reparam).
+  ri <- params$coef_reparam[[1]]$idx
+  jbeta_s <- cbind(jbeta_s,params$dnotExp(beta[ri])*t4)
+  t5 <- params$notExp(beta[ri])*t4/(1+exp(t3))
   t6 <- h_s*t5
   jbeta_s <- cbind(jbeta_s,t6,t5)
   rownames(jbeta_s) <- colnames(jbeta_s) <- NULL
@@ -242,14 +245,18 @@ g_o <- function(zeta, params)
   w_s <- X[,"W"]*params$yield_scaling
   t1 <- exp(-w_s)
   h_s <- X[,"HOB"]*t1
-  t2 <- params$notExp(beta[4])
+  # notExp-reparametrized coefficient indices from the coefficient-transform spec
+  # (merged beta_t space via params$coef_reparam).
+  i1 <- params$coef_reparam[[1]]$idx
+  i2 <- params$coef_reparam[[2]]$idx
+  t2 <- params$notExp(beta[i2])
   t3 <- h_s/t2
   t4 <- t3^2
   t5 <- exp(-t4)
-  t6 <- params$notExp(beta[3])
+  t6 <- params$notExp(beta[i1])
   t7 <- 1+t6*t5
-  jbeta_s <- cbind(jbeta_s,params$dnotExp(beta[3])*t5/t7,
-                   2*t6*params$dnotExp(beta[4])*t4*t5/t2/t7)
+  jbeta_s <- cbind(jbeta_s,params$dnotExp(beta[i1])*t5/t7,
+                   2*t6*params$dnotExp(beta[i2])*t4*t5/t2/t7)
   rownames(jbeta_s) <- colnames(jbeta_s) <- NULL
 
   if (ntheta > 0){
@@ -315,17 +322,4 @@ g_c <- function(zeta, params)
   } else {
     return(jbeta_s)
   }
-}
-
-dnotExp <- function(x)
-{
-  f <- x
-  ind <- x > 1
-  f[ind] <- exp(1) * x[ind]
-  ind <- (x <= 1) & (x > -1)
-  f[ind] <- exp(x[ind])
-  ind <- (x <= -1)
-  x[ind] <- -x[ind]
-  f[ind] <- 4 * x[ind] / exp(1) / (x[ind]^2 + 1)^2
-  f
 }

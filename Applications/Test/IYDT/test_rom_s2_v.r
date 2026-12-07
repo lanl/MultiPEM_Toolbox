@@ -37,6 +37,7 @@ psim$cal_par_names <- "C2N" # global calibration parameter names
 psim$ncalp = length(psim$cal_par_names)
 psim$notExp <- notExp # transformation to positive reals
 psim$dnotExp <- dnotExp # derivative of notExp
+psim$coef_reparam <- list(list(idx = 3L, sign = -1)) # seismic coef-reparam spec
 
 nsim <- 5 # number of test betas
 for(ii in 1:nsim){

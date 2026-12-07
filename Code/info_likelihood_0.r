@@ -186,7 +186,7 @@ info_ll_0 = function(opt, pc)
       for( rr in 1:Rh ){
         pvc_1 = pc$h[[hh]]$pvc_1[rr]
         if( pvc_1 > 0 ){
-          Sigma_hr1[[rr]] = Diagonal(pvc_1,exp(vcHat_1[1:pvc_1]))
+          Sigma_hr1[[rr]] = Diagonal(pvc_1,vc_native(vcHat_1[1:pvc_1]))
           vcHat_1 = vcHat_1[-(1:pvc_1)]
         }
       }
@@ -198,19 +198,16 @@ info_ll_0 = function(opt, pc)
       for( rr in 1:Rh ){
         pvc_2 = pc$h[[hh]]$pvc_2[rr]
         if( pvc_2 > 0 ){
-          Sigma_hr2[[rr]] = Diagonal(pvc_2,exp(vcHat_2[1:pvc_2]))
+          Sigma_hr2[[rr]] = Diagonal(pvc_2,vc_native(vcHat_2[1:pvc_2]))
           vcHat_2 = vcHat_2[-(1:pvc_2)]
         }
       }
     }
-    # construct observational error
-    # covariance matrices
-    L_h = Diagonal(Rh,exp(epsHat[1:Rh]))
-    epsHat = epsHat[-(1:Rh)]
-    if( Rh > 1 ){
-      L_h[upper.tri(L_h)] = epsHat[1:choose(Rh,2)]
-      epsHat = epsHat[-(1:choose(Rh,2))]
-    }
+    # construct observational error covariance via the shared native_scale
+    # Cholesky-factor constructor, consuming those entries from the remainder.
+    neps = Rh + if( Rh > 1 ){ choose(Rh,2) } else { 0 }
+    L_h = chol_factor(epsHat[1:neps], Rh, sparse=TRUE)
+    epsHat = epsHat[-(1:neps)]
     Sigma_h = t(L_h) %*% L_h
 
     # setup for calibration inference parameters
@@ -471,6 +468,9 @@ info_ll_0 = function(opt, pc)
                 beta_t[pc$h[[hh]]$ibetatr[[(tt-1)*Rh+rr]]] = betatr
               }
               pm$pbeta = length(beta_t)
+              # merged-space coefficient-reparam spec for the jacobian
+              pm$coef_reparam = coef_reparam_merged(pc,hh,rr,tt,
+                                                    !is.null(betar),!is.null(betatr))
               if( "iResponse" %in% pnames ){
                 pm$iresp = pc$h[[hh]]$iResponse[rr]
               }
@@ -878,21 +878,7 @@ info_ll_0 = function(opt, pc)
   }
   if( exists("itheta0_bounds",where=pc,inherits=FALSE) ){
     iit = TRUE
-    dtheta0Hat = rep(1,pc$ntheta0)
-    if( length(pc$itheta0_bounds[[1]]) > 0 ){
-      dtheta0Hat[pc$itheta0_bounds[[1]]] =
-        pc$dnotExp(theta0Hat[pc$itheta0_bounds[[1]]])
-    }
-    if( length(pc$itheta0_bounds[[2]]) > 0 ){
-      dtheta0Hat[pc$itheta0_bounds[[2]]] =
-        -pc$dnotExp(theta0Hat[pc$itheta0_bounds[[2]]])
-    }
-    if( length(pc$itheta0_bounds[[3]]) > 0 ){
-      tau = pc$notExp(theta0Hat[pc$itheta0_bounds[[3]]])
-      dtheta0Hat[pc$itheta0_bounds[[3]]] =
-        pc$dnotExp(theta0Hat[pc$itheta0_bounds[[3]]])*
-        pc$theta0_range/(1+tau)^2
-    }
+    dtheta0Hat = theta0_bound_jacobian(theta0Hat, pc)
     Tf_b = diag(pc$ntheta0)
     diag(Tf_b) = dtheta0Hat
     I_nev_0_it = t(Tf_b) %*% I_nev_0_it %*% Tf_b

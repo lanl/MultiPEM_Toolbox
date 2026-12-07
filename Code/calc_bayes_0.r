@@ -83,6 +83,9 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
 
   # diagnostics: parameter labels, conditioning report (MAP information),
   # and MCMC convergence (R-hat/ESS) reporting
+  source(paste(gdir,"/param_blocks.r",sep=""),local=TRUE)
+  source(paste(gdir,"/native_scale.r",sep=""),local=TRUE)
+  source(paste(gdir,"/extract_estimates.r",sep=""),local=TRUE)
   source(paste(gdir,"/param_labels.r",sep=""),local=TRUE)
   source(paste(gdir,"/conditioning_report.r",sep=""),local=TRUE)
   source(paste(gdir,"/mcmc_convergence.r",sep=""),local=TRUE)
@@ -125,7 +128,7 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
   # starting values for parameters in MAP optimization
   tlb = p_cal$theta0_bounds[,1]
   tub = p_cal$theta0_bounds[,2]
-  Xst = matrix(p_cal$mle,nrow=1)
+  Xst = matrix(p_cal$est$mle_0$opt,nrow=1)
   if( nst != nrow(p_cal$Xst) ){ nst = nrow(p_cal$Xst) }
   if( nst > 1 ){ Xst = rbind(Xst,p_cal$Xst[2:nst,,drop=FALSE]) }
 
@@ -273,7 +276,13 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
 
   # Additional information if convergence obtained
   if( map$convergence == 0 ){
-    p_cal$map = unname(map$par)
+    # Grouped both-scale (optimization + native) extraction of the event MAP
+    # (stage-2 key est$map_0 so it does not overwrite the stage-1 est$map).
+    p_cal$est$map_0 = tryCatch(extract_estimates(map$par, p_cal, "event"),
+                               error=function(e){
+                                 warning("extract_estimates (event MAP est$map_0) failed: ", conditionMessage(e), call.=FALSE)
+                                 NULL
+                               })
     # Print MAP
     print("MAXIMUM A POSTERIORI SUMMARY")
     cat("\n")
@@ -459,7 +468,7 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
       }
       ptm = proc.time()
       fram = foreach( qq = 1:nimp ) %dofuture% {
-               q_cal = p_cal$pc_0(p_cal$mpi[qq,], p_cal)
+               q_cal = p_cal$pc_0(p_cal$est$post$opt[p_cal$imp_samp[qq], ], p_cal)
                MCMC(lpost_0,nburn+nmcmc,init=xi[qq,],
                     scale = as.matrix(p_cal$IHess),
                     acc.rate=0.234,showProgressBar=FALSE,
@@ -553,7 +562,7 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
       lprior_0_mod = function(x, pc=p_cal){ -2*pc$lprior_0(x, pc) }
       ptm = proc.time()
       fme = foreach( qq = 1:nimp ) %dofuture% {
-              q_cal = p_cal$pc_0(p_cal$mpi[qq,], p_cal)
+              q_cal = p_cal$pc_0(p_cal$est$post$opt[p_cal$imp_samp[qq], ], p_cal)
               modMCMC(ll_0_mod,xi[qq,],pc=q_cal,
                       jump=as.matrix(p_cal$IHess),
                       lower=rep(-Inf,p_cal$ntheta0),
@@ -753,7 +762,7 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
       }
       ptm = proc.time()
       fham = foreach( qq = 1:nimp ) %dofuture% {
-               q_cal = p_cal$pc_0(p_cal$mpi[qq,], p_cal)
+               q_cal = p_cal$pc_0(p_cal$est$post$opt[p_cal$imp_samp[qq], ], p_cal)
                q_cal$niter = nburn+nmcmc
                q_cal$warmup = nburn
                q_cal$nuts_metric = nuts_metric
@@ -858,20 +867,34 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
     } else { sub = ub_smc }
     islb = is.infinite(slb); isub = is.infinite(sub);
     if( any(islb) || any(isub) ){
-      sd_mle = sqrt(diag(p_cal$Sigma_mle$II_nev_it))
+      # Derive the unbounded SMC sampling range(s) from the event MLE and its
+      # asymptotic covariance on the optimization scale. Prefer the calibration-
+      # adjusted covariance (II_nev_it); fall back to the new-event-only
+      # covariance (II_nev_0_it) when the adjusted form was not produced -- e.g.
+      # a two-stage event whose calibration-adjusted information is not positive
+      # definite -- so an unbounded range still yields finite bounds instead of
+      # NA (sqrt(diag(NULL)) would otherwise collapse to numeric(0)).
+      II_smc = p_cal$est$mle_0$uq$II_nev_it
+      if( is.null(II_smc) ){ II_smc = p_cal$est$mle_0$uq$II_nev_0_it }
+      if( is.null(II_smc) ){
+        stop(paste("Unbounded SMC sampling range requires an event MLE ",
+                   "covariance (II_nev_it or II_nev_0_it); provide finite ",
+                   "lb_smc / ub_smc instead.",sep=""))
+      }
+      sd_mle = sqrt(diag(II_smc))
       if( any(islb) ){
         jslb = which(islb)
-        slb[jslb] = p_cal$mle[jslb] - 10*sd_mle[jslb]
+        slb[jslb] = p_cal$est$mle_0$opt[jslb] - 10*sd_mle[jslb]
       }
       if( any(isub) ){
         jsub = which(isub)
-        sub[jsub] = p_cal$mle[jsub] + 10*sd_mle[jsub]
+        sub[jsub] = p_cal$est$mle_0$opt[jsub] + 10*sd_mle[jsub]
       }
     }
     ptm = proc.time()
     fsmc = foreach( qq = 1:nimp ) %dofuture% {
              if( nimp == 1 ){ q_cal = p_cal
-             } else { q_cal = p_cal$pc_0(p_cal$mpi[qq,], p_cal) }
+             } else { q_cal = p_cal$pc_0(p_cal$est$post$opt[p_cal$imp_samp[qq], ], p_cal) }
              SMC(N=nmcmc,M=10,nuseq_T=1,range=cbind(slb,sub),
                  pc=q_cal)
            } %seed% TRUE
@@ -939,6 +962,14 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
     }, error=function(e)
       message("convergence report skipped: ", conditionMessage(e)))
   }
+
+  # Store the event posterior on both scales (stage-2 key est$post_0 so it does
+  # not overwrite the stage-1 calibration est$post).
+  p_cal$est$post_0 = tryCatch(extract_samples(mpi, p_cal, "event"),
+                              error=function(e){
+                                warning("extract_samples (event posterior est$post_0) failed: ", conditionMessage(e), call.=FALSE)
+                                NULL
+                              })
 
   # Print posterior summary statistics
   print("POSTERIOR SUMMARY")

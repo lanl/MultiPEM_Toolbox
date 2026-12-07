@@ -20,7 +20,13 @@
 ########################################################################
 
 # Posterior Summaries
-post = p_cal$tmpi_0
+
+# est_native from the single toolbox source, so no private copy lives here.
+# gen_dir reaches the toolbox Code/ from this Plots/ directory.
+gen_dir <- "../../../Code"
+source(paste(gen_dir,"/extract_estimates.r",sep=""))
+
+post = est_native(p_cal$est$post_0, "theta0")
 
 pmu_0 = apply(post,2,mean)
 pmu_0[1] = exp(pmu_0[1])/10^6

@@ -24,8 +24,12 @@
 #     p   : list of fixed parameters
 #
 
-lp_o <- function(beta,p)
+lp_o <- function(beta,p,spec)
 {
-  t1 = log(p$notExp(beta[3]))+log(p$notExp(beta[4]))
-  return(-t1+log(p$dnotExp(beta[3]))+log(p$dnotExp(beta[4])))
+  # notExp-reparametrized coefficient indices driven by the coefficient-transform
+  # spec (beta_transform).
+  i1 <- spec[[1]]$idx
+  i2 <- spec[[2]]$idx
+  t1 = log(p$notExp(beta[i1]))+log(p$notExp(beta[i2]))
+  return(-t1+log(p$dnotExp(beta[i1]))+log(p$dnotExp(beta[i2])))
 }

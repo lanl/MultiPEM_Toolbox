@@ -74,7 +74,7 @@ run_application_backend <- function(source_case, backend, label)
   run_batch_checked("runMPEM.r", paste0(tolower(backend), "-calibration.out"),
                     restore = FALSE)
   calibration <- load_workspace(".RData")
-  assert_finite_sample(calibration$mpi,
+  assert_finite_sample(calibration$est$post$opt,
                        paste(label, backend, "calibration posterior"),
                        minimum_rows = if (backend == "NUTS") 6L else 10L)
   if (!file.copy(".RData", "calibration-pristine.RData", overwrite = TRUE)) {
@@ -85,7 +85,7 @@ run_application_backend <- function(source_case, backend, label)
   run_batch_checked("runMPEM_0.r", paste0(tolower(backend), "-event.out"),
                     restore = TRUE)
   event <- load_workspace(".RData")
-  assert_finite_sample(event$tmpi_0,
+  assert_finite_sample(event$est$post_0$native,
                        paste(label, backend, "event posterior"),
                        minimum_rows = if (backend == "NUTS") 6L else 10L)
   if (!identical(unname(tools::md5sum("calibration-pristine.RData")),
@@ -131,10 +131,10 @@ run_parallel_equivalence <- function(source_case, label)
     run_batch_checked("runMPEM_0.r", "parallel-event.out", restore = TRUE)
     event <- load_workspace(".RData")
     list(
-      calibration_mle = calibration$mle_cal,
-      calibration_loglik = calibration$ll_cal(calibration$mle_cal, calibration),
-      event_mle = event$mle,
-      event_loglik = event$ll_0(event$mle, event)
+      calibration_mle = calibration$est$mle$opt,
+      calibration_loglik = calibration$ll_cal(calibration$est$mle$opt, calibration),
+      event_mle = event$est$mle_0$opt,
+      event_loglik = event$ll_0(event$est$mle_0$opt, event)
     )
   }
 
@@ -168,7 +168,7 @@ run_multphen_staged_inputs <- function(app_root, label)
     on.exit(setwd(old), add = TRUE)
     run_batch_checked("runMPEM.r", transcript, restore = FALSE)
     workspace <- load_workspace(".RData")
-    if (!file.exists("opt.RData") || !all(is.finite(workspace$mle_cal))) {
+    if (!file.exists("opt.RData") || !all(is.finite(workspace$est$mle$opt))) {
       stop(sprintf("single-phenomenology stage failed in %s", case_dir),
            call. = FALSE)
     }
@@ -195,7 +195,7 @@ run_multphen_staged_inputs <- function(app_root, label)
   run_batch_checked("runMPEM.r", "multphen-calibration.out", restore = FALSE)
   calibration <- load_workspace(".RData")
   if (!identical(calibration$H, 2L) || length(calibration$h) != 2L ||
-      !all(is.finite(calibration$mle_cal)) || !file.exists("opt.RData")) {
+      !all(is.finite(calibration$est$mle$opt)) || !file.exists("opt.RData")) {
     stop("combined calibration did not integrate both phenomenologies",
          call. = FALSE)
   }
@@ -204,7 +204,7 @@ run_multphen_staged_inputs <- function(app_root, label)
   }
   run_batch_checked("runMPEM_0.r", "multphen-event.out", restore = TRUE)
   event <- load_workspace(".RData")
-  if (!isTRUE(event$nev) || !all(is.finite(event$mle)) ||
+  if (!isTRUE(event$nev) || !all(is.finite(event$est$mle_0$opt)) ||
       !file.exists("opt_nev.RData")) {
     stop("combined event analysis did not produce finite results",
          call. = FALSE)
@@ -409,9 +409,9 @@ run_prediction_regression <- function(source_case, label)
   run_batch_checked("runMPEM.r", "prediction-calibration.out", restore = FALSE)
   calibration <- load_workspace(".RData")
   source(file.path("..", "..", "..", "Code", "predict.r"), local = TRUE)
-  calibration_prediction <- predict(calibration$mle_cal, calibration)
+  calibration_prediction <- predict(calibration$est$mle$opt, calibration)
   assert_prediction_contract(calibration_prediction, calibration,
-                             calibration$mle_cal,
+                             calibration$est$mle$opt,
                              paste(label, "calibration"))
   if (!file.copy(".RData", "calibration-pristine.RData", overwrite = TRUE)) {
     stop("could not preserve prediction calibration checkpoint", call. = FALSE)
@@ -420,10 +420,10 @@ run_prediction_regression <- function(source_case, label)
 
   run_batch_checked("runMPEM_0.r", "prediction-event.out", restore = TRUE)
   event <- load_workspace(".RData")
-  event_prediction <- predict(c(event$mle, event$mle_cal), event)
-  repeated_prediction <- predict(c(event$mle, event$mle_cal), event)
+  event_prediction <- predict(c(event$est$mle_0$opt, event$est$mle$opt), event)
+  repeated_prediction <- predict(c(event$est$mle_0$opt, event$est$mle$opt), event)
   assert_prediction_contract(event_prediction, event,
-                             c(event$mle, event$mle_cal),
+                             c(event$est$mle_0$opt, event$est$mle$opt),
                              paste(label, "event"))
   if (!isTRUE(all.equal(as.list.environment(event_prediction, all.names = TRUE),
                         as.list.environment(repeated_prediction, all.names = TRUE),

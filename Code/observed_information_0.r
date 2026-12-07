@@ -51,19 +51,9 @@ obs_info_0 = function(p_cal,opt,imle=TRUE,t_cal=NULL)
         Tf = p_cal$j_tau(xx, pc=p_cal)
       }
     }
-    dx = rep(1,p_cal$ntheta0)
-    itheta0_bounds = t_cal$itheta0_bounds
-    if( length(itheta0_bounds[[1]]) > 0 ){
-      dx[itheta0_bounds[[1]]] = p_cal$dnotExp(x[itheta0_bounds[[1]]])
-    }
-    if( length(itheta0_bounds[[2]]) > 0 ){
-      dx[itheta0_bounds[[2]]] = -p_cal$dnotExp(x[itheta0_bounds[[2]]])
-    }
-    if( length(itheta0_bounds[[3]]) > 0 ){
-      ttau = p_cal$notExp(x[itheta0_bounds[[3]]])
-      dx[itheta0_bounds[[3]]] = p_cal$dnotExp(x[itheta0_bounds[[3]]])*
-                                p_cal$theta0_range/(1+ttau)^2
-    }
+    # bound index sets live on t_cal (bounded-optimization transform params);
+    # notExp/dnotExp/theta0_range come from p_cal.
+    dx = theta0_bound_jacobian(x, p_cal, bounds = t_cal$itheta0_bounds)
     Tf_b = diag(nrow(Hess))
     diag(Tf_b)[1:p_cal$ntheta0] = dx
     Hess = t(Tf_b) %*% Hess %*% Tf_b
@@ -107,27 +97,18 @@ obs_info_0 = function(p_cal,opt,imle=TRUE,t_cal=NULL)
         x = p_cal$tau(x, pc=p_cal)
       }
     }
+    # Resolve the bound index sets: prefer p_cal's, else fall back to t_cal's
+    # (bounded-optimization transform params). Previously the dx loop below used
+    # p_cal$itheta0_bounds directly, ignoring this fallback; routing the shared
+    # helper through the resolved `itheta0_bounds` makes the t_cal fallback
+    # effective (and matches the bounded-optimization branch above).
     itheta0_bounds = vector("list",3)
     if( exists("itheta0_bounds",where=p_cal,inherits=FALSE) ){
       itheta0_bounds=p_cal$itheta0_bounds
     } else if( !is.null(t_cal) ){
       itheta0_bounds=t_cal$itheta0_bounds
-    }   
-    dx = rep(1,p_cal$ntheta0)
-    if( length(p_cal$itheta0_bounds[[1]]) > 0 ){
-      dx[p_cal$itheta0_bounds[[1]]] =
-        p_cal$dnotExp(x[p_cal$itheta0_bounds[[1]]])
     }
-    if( length(p_cal$itheta0_bounds[[2]]) > 0 ){
-      dx[p_cal$itheta0_bounds[[2]]] =
-        -p_cal$dnotExp(x[p_cal$itheta0_bounds[[2]]])
-    }
-    if( length(p_cal$itheta0_bounds[[3]]) > 0 ){
-      tau = p_cal$notExp(x[p_cal$itheta0_bounds[[3]]])
-      dx[p_cal$itheta0_bounds[[3]]] =
-        p_cal$dnotExp(x[p_cal$itheta0_bounds[[3]]])*
-        p_cal$theta0_range/(1+tau)^2
-    }
+    dx = theta0_bound_jacobian(x, p_cal, bounds = itheta0_bounds)
     Tf_b = diag(p_cal$ntheta0)
     diag(Tf_b) = dx
     Cmat$II_nev = Tf_b %*% II_nev %*% t(Tf_b)

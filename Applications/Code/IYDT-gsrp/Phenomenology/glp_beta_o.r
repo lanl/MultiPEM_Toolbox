@@ -25,25 +25,14 @@
 #     p   : list of fixed parameters
 #
 
-lq_o <- function(beta,p)
+lq_o <- function(beta,p,spec)
 {
+  i1 <- spec[[1]]$idx
+  i2 <- spec[[2]]$idx
   g <- rep(0,length(beta))
-  t1 <- p$dnotExp(beta[3])
-  g[3] <- -t1/p$notExp(beta[3])+p$d2notExp(beta[3])/t1
-  t2 <- p$dnotExp(beta[4])
-  g[4] <- -t2/p$notExp(beta[4])+p$d2notExp(beta[4])/t2
+  t1 <- p$dnotExp(beta[i1])
+  g[i1] <- -t1/p$notExp(beta[i1])+p$d2notExp(beta[i1])/t1
+  t2 <- p$dnotExp(beta[i2])
+  g[i2] <- -t2/p$notExp(beta[i2])+p$d2notExp(beta[i2])/t2
   return(g)
-}
-
-d2notExp <- function(x)
-{
-  f <- x
-  ind <- x > 1
-  f[ind] <- exp(1)
-  ind <- (x <= 1) & (x > -1)
-  f[ind] <- exp(x[ind])
-  ind <- (x <= -1)
-  x[ind] <- -x[ind]
-  f[ind] <- (12 * x[ind]^2 - 4) / exp(1) / (x[ind]^2 + 1)^3
-  f
 }

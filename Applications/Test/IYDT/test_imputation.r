@@ -54,7 +54,7 @@ run_multiple_imputation_smoke <- function(case_dir, label,
   run_batch_checked("runMPEM.r", "imputation-calibration.out", restore = FALSE)
   calibration <- load_workspace(".RData")
   calibration_sample <- assert_finite_sample(
-    calibration$mpi, paste(label, "calibration posterior"), minimum_rows = 2L
+    calibration$est$post$opt, paste(label, "calibration posterior"), minimum_rows = 2L
   )
   if (nrow(calibration_sample) < 2L) {
     stop("multiple-imputation test needs two calibration draws", call. = FALSE)
@@ -83,7 +83,7 @@ run_multiple_imputation_smoke <- function(case_dir, label,
     run_batch_checked("runMPEM_0.r", transcript, restore = TRUE)
     event <- load_workspace(".RData")
     posterior <- assert_finite_sample(
-      event$tmpi_0, paste(label, backend, "two-imputation posterior"),
+      event$est$post_0$native, paste(label, backend, "two-imputation posterior"),
       minimum_rows = 20L
     )
     if (nrow(posterior) != 20L || ncol(posterior) != event$ntheta0) {

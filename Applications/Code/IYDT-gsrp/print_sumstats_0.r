@@ -43,6 +43,16 @@ print_ss_0 = function(xfin, pc, ci=NULL, levels=NULL)
   # objects in pc
   pnames = names(pc)
 
+  # Source the printed native values and SE/CI covariance from the stage-2
+  # p_cal$est (the `_0` keys, so a 2-stage run's calibration est$mle/$map/$post
+  # are untouched): `est` is this call's event component (posterior / MAP / MLE);
+  # `uq` is the co-located event observed-information for SE/CI. est_native()
+  # returns NULL when p_cal$est is absent, so each section falls back to its
+  # inline computation and output is unchanged.
+  est = if( !is.vector(xfin) ){ pc$est$post_0
+        } else if( isTRUE(pc$iPrior) ){ pc$est$map_0 } else { pc$est$mle_0 }
+  uq = pc$est$mle_0$uq
+
   # If xfin is a matrix and percentiles (levels) are provided,
   # extract them prior to collapsing xfin to the column mean
   # vector
@@ -55,40 +65,27 @@ print_ss_0 = function(xfin, pc, ci=NULL, levels=NULL)
   print("NEW EVENT INFERENCE PARAMETERS")
   cat("\n")
   if( !is.vector(xfin) ){
-    stheta0 = as.matrix(sfin[,1:pc$ntheta0])
-    colnames(stheta0) = pc$theta_names
-    if( exists("itransform",where=pc,inherits=FALSE) ){
-      if( pc$itransform ){
+    # Native event parameters (posterior draws). Source the canonical native
+    # transform from est$post_0; fall back to the canonical row-wise transform
+    # (tau then pc$transform -- the SAME formula used by the point branch, the
+    # forward model, and extract_estimates) when p_cal$est is absent. This
+    # unifies the old inlined both-sided-bounded formula onto pc$transform.
+    stheta0 = est_native(est, "theta0")
+    if( is.null(stheta0) ){
+      stheta0 = as.matrix(sfin[,1:pc$ntheta0])
+      iit0 = exists("itransform",where=pc,inherits=FALSE) && pc$itransform
+      ibd0 = exists("itheta0_bounds",where=pc,inherits=FALSE)
+      if( iit0 || ibd0 ){
         for( ii in 1:nrow(stheta0) ){
-          stheta0[ii,] = pc$tau(stheta0[ii,],pc=pc)
+          v = stheta0[ii,]
+          if( iit0 ){ v = pc$tau(v,pc=pc) }
+          if( ibd0 ){ v = pc$transform(v,pc=pc) }
+          stheta0[ii,] = v
         }
       }
     }
-    if( exists("itheta0_bounds",where=pc,inherits=FALSE) ){
-      ith0_bds = pc$itheta0_bounds
-      if( length(ith0_bds[[1]]) > 0 ){
-        for( jj in ith0_bds[[1]] ){
-          stheta0[,jj] = pc$theta0_bounds[jj,1] +
-                         pc$notExp(stheta0[,jj])
-        }
-      }
-      if( length(ith0_bds[[2]]) > 0 ){
-        for( jj in ith0_bds[[2]] ){
-          stheta0[,jj] = pc$theta0_bounds[jj,2] -
-                         pc$notExp(stheta0[,jj])
-        }
-      }
-      if( length(ith0_bds[[3]]) > 0 ){
-        kk = 0
-        for( jj in ith0_bds[[3]] ){
-          tau = pc$notExp(stheta0[,jj])
-          kk = kk + 1
-          stheta0[,jj] = pc$theta0_bounds[jj,1] +
-                         pc$theta0_range[kk]*tau/(1+tau)
-        }
-      }
-    }
-    pc$tmpi_0 = stheta0
+    stheta0 = as.matrix(stheta0)
+    colnames(stheta0) = pc$theta_names
     print(paste("POSTERIOR MEAN: ",round(apply(stheta0,2,mean),2),
           sep=""))
     cat("\n")
@@ -111,29 +108,31 @@ print_ss_0 = function(xfin, pc, ci=NULL, levels=NULL)
   } else {
     theta0_it = xfin[1:pc$ntheta0]
     names(theta0_it) = pc$theta_names
-    theta0 = theta0_it
-    iit = FALSE
-    if( exists("itransform",where=pc,inherits=FALSE) ){
-      if( pc$itransform ){
-        iit = TRUE
-        theta0 = pc$tau(theta0, pc=pc)
+    # iit flags that a transform is in force (drives the CI propagation below).
+    iit = ( exists("itransform",where=pc,inherits=FALSE) && pc$itransform ) ||
+          exists("itheta0_bounds",where=pc,inherits=FALSE)
+    # Native estimate: source from est; fall back to the canonical inline
+    # transform (tau then pc$transform) when p_cal$est is absent.
+    theta0 = est_native(est, "theta0")
+    if( is.null(theta0) ){
+      theta0 = theta0_it
+      if( exists("itransform",where=pc,inherits=FALSE) ){
+        if( pc$itransform ){ theta0 = pc$tau(theta0, pc=pc) }
+      }
+      if( exists("itheta0_bounds",where=pc,inherits=FALSE) ){
+        theta0 = pc$transform(theta0, pc=pc)
       }
     }
-    if( exists("itheta0_bounds",where=pc,inherits=FALSE) ){
-      iit = TRUE
-      theta0 = pc$transform(theta0, pc=pc)
-    }
-    if( !pc$iPrior ){ pc$tmle_0 = theta0
-    } else { pc$tmap_0 = theta0 }
+    names(theta0) = pc$theta_names
     print("ESTIMATE: ")
     cat("\n")
     print(round(theta0,2))
     cat("\n")
-    if( pc$Sigma_mle_0$acov_0 > 0 && !pc$iPrior ){
-      if( pc$Sigma_mle_0$acov_0 >= 1 ){
+    if( uq$acov_0 > 0 && !pc$iPrior ){
+      if( uq$acov_0 >= 1 ){
         print("STANDARD DEVIATION FIXED MODEL PARAMETERS: ")
         cat("\n")
-        theta0_sd_0 = safe_sd(diag(pc$Sigma_mle_0$II_nev_0))
+        theta0_sd_0 = safe_sd(diag(uq$II_nev_0))
         names(theta0_sd_0) = pc$theta_names
         print(round(theta0_sd_0,2))
         cat("\n")
@@ -141,16 +140,16 @@ print_ss_0 = function(xfin, pc, ci=NULL, levels=NULL)
         cat("\n")
         if( pc$ntheta0 > 1 ){ ISD_nev_0 = diag(1/theta0_sd_0)
         } else { ISD_nev_0 = 1/theta0_sd_0 }
-        C_nev_0 = ISD_nev_0 %*% pc$Sigma_mle_0$II_nev_0 %*% ISD_nev_0
+        C_nev_0 = ISD_nev_0 %*% uq$II_nev_0 %*% ISD_nev_0
         rownames(C_nev_0) = pc$theta_names
         colnames(C_nev_0) = pc$theta_names
         print(round(as.matrix(C_nev_0),2))
         cat("\n")
       }
-      if( pc$Sigma_mle_0$acov_0 == 2 ){
+      if( uq$acov_0 == 2 ){
         print("STANDARD DEVIATION: ")
         cat("\n")
-        theta0_sd = safe_sd(diag(pc$Sigma_mle_0$II_nev))
+        theta0_sd = safe_sd(diag(uq$II_nev))
         names(theta0_sd) = pc$theta_names
         print(round(theta0_sd,2))
         cat("\n")
@@ -158,7 +157,7 @@ print_ss_0 = function(xfin, pc, ci=NULL, levels=NULL)
         cat("\n")
         if( pc$ntheta0 > 1 ){ ISD_nev = diag(1/theta0_sd)
         } else { ISD_nev = 1/theta0_sd }
-        C_nev = ISD_nev %*% pc$Sigma_mle_0$II_nev %*% ISD_nev
+        C_nev = ISD_nev %*% uq$II_nev %*% ISD_nev
         rownames(C_nev) = pc$theta_names
         colnames(C_nev) = pc$theta_names
         print(round(as.matrix(C_nev),2))
@@ -167,12 +166,12 @@ print_ss_0 = function(xfin, pc, ci=NULL, levels=NULL)
       if( !is.null(ci) ){
         for( qq in 1:length(ci) ){
           z_alpha = qnorm((1-ci[qq])/2,lower.tail=FALSE)
-          if( pc$Sigma_mle_0$acov_0 >= 1 ){
+          if( uq$acov_0 >= 1 ){
             if( iit ){
               lb_0 = theta0_it -
-                     z_alpha*safe_sd(diag(pc$Sigma_mle_0$II_nev_0_it))
+                     z_alpha*safe_sd(diag(uq$II_nev_0_it))
               ub_0 = theta0_it +
-                     z_alpha*safe_sd(diag(pc$Sigma_mle_0$II_nev_0_it))
+                     z_alpha*safe_sd(diag(uq$II_nev_0_it))
               if( exists("itransform",where=pc,inherits=FALSE) ){
                 if( pc$itransform ){
                   bmat = rbind(lb_0,ub_0)
@@ -198,9 +197,9 @@ print_ss_0 = function(xfin, pc, ci=NULL, levels=NULL)
               }
             } else {
               lb_0 = theta0 -
-                     z_alpha*safe_sd(diag(pc$Sigma_mle_0$II_nev_0))
+                     z_alpha*safe_sd(diag(uq$II_nev_0))
               ub_0 = theta0 +
-                     z_alpha*safe_sd(diag(pc$Sigma_mle_0$II_nev_0))
+                     z_alpha*safe_sd(diag(uq$II_nev_0))
             }
             print(paste(100*ci[qq],"%: ",
                         "CONFIDENCE INTERVAL FIXED MODEL PARAMETERS:",
@@ -211,12 +210,12 @@ print_ss_0 = function(xfin, pc, ci=NULL, levels=NULL)
             print(round(ci_mat_0,2))
             cat("\n")
           }
-          if( pc$Sigma_mle_0$acov_0 == 2 ){
+          if( uq$acov_0 == 2 ){
             if( iit ){
               lb = theta0_it -
-                   z_alpha*safe_sd(diag(pc$Sigma_mle_0$II_nev_it))
+                   z_alpha*safe_sd(diag(uq$II_nev_it))
               ub = theta0_it +
-                   z_alpha*safe_sd(diag(pc$Sigma_mle_0$II_nev_it))
+                   z_alpha*safe_sd(diag(uq$II_nev_it))
               if( exists("itransform",where=pc,inherits=FALSE) ){
                 if( pc$itransform ){
                   bmat = rbind(lb,ub)         
@@ -241,8 +240,8 @@ print_ss_0 = function(xfin, pc, ci=NULL, levels=NULL)
                 ub = pc$transform(ub, pc=pc)
               }
             } else {
-              lb = theta0 - z_alpha*safe_sd(diag(pc$Sigma_mle_0$II_nev))
-              ub = theta0 + z_alpha*safe_sd(diag(pc$Sigma_mle_0$II_nev))
+              lb = theta0 - z_alpha*safe_sd(diag(uq$II_nev))
+              ub = theta0 + z_alpha*safe_sd(diag(uq$II_nev))
             }
             print(paste(100*ci[qq],"%: ","CONFIDENCE INTERVAL:",sep=""))
             cat("\n")
@@ -263,16 +262,20 @@ print_ss_0 = function(xfin, pc, ci=NULL, levels=NULL)
     print("CALIBRATION INFERENCE PARAMETERS")
     cat("\n")
     if( is.vector(xfin) ){
-      calp = xfin[1:pc$ncalp]
+      # Calibration point (identity native, fixed from the calibration stage).
+      # The event MLE vector is theta0-only, so est$mle_0 carries no calp block
+      # and this sources via the inline fallback; kept for a uniform pattern.
+      calp = est_native(est, "calp")
+      if( is.null(calp) ){ calp = xfin[1:pc$ncalp] }
       names(calp) = pc$cal_par_names
       print("ESTIMATE: ")
       cat("\n")
       print(round(calp,2))
       cat("\n")
-      if( pc$Sigma_mle_0$acov_cal && !pc$iPrior ){
+      if( uq$acov_cal && !pc$iPrior ){
         print("STANDARD DEVIATION: ")
         cat("\n")
-        calp_sd = safe_sd(diag(pc$Sigma_mle_0$II_calp))
+        calp_sd = safe_sd(diag(uq$II_calp))
         names(calp_sd) = pc$cal_par_names
         print(round(calp_sd,2))
         cat("\n")
@@ -280,7 +283,7 @@ print_ss_0 = function(xfin, pc, ci=NULL, levels=NULL)
         cat("\n")
         if( pc$ncalp > 1 ){ ISD_calp = diag(1/calp_sd)
         } else { ISD_calp = 1/calp_sd }
-        C_calp = ISD_calp %*% pc$Sigma_mle_0$II_calp %*% ISD_calp
+        C_calp = ISD_calp %*% uq$II_calp %*% ISD_calp
         rownames(C_calp) = pc$cal_par_names
         colnames(C_calp) = pc$cal_par_names
         print(round(as.matrix(C_calp),2))
@@ -288,8 +291,8 @@ print_ss_0 = function(xfin, pc, ci=NULL, levels=NULL)
         if( !is.null(ci) ){
           for( qq in 1:length(ci) ){
             z_alpha = qnorm((1-ci[qq])/2,lower.tail=FALSE)
-            lb = calp - z_alpha*safe_sd(diag(pc$Sigma_mle_0$II_calp))
-            ub = calp + z_alpha*safe_sd(diag(pc$Sigma_mle_0$II_calp))
+            lb = calp - z_alpha*safe_sd(diag(uq$II_calp))
+            ub = calp + z_alpha*safe_sd(diag(uq$II_calp))
             print(paste(100*ci[qq],"%: ","CONFIDENCE INTERVAL:",sep=""))
             cat("\n")
             ci_mat = rbind(lb,ub)

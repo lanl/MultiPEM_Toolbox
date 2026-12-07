@@ -17,12 +17,12 @@
 
 # directory to forward models and jacobians
 adir = "../Code"
+gdir = "../../Code"
 
 # source forward models and jacobians
 source(paste(adir,"/forward.r",sep=""),local=TRUE)
-source(paste(adir,"/forward_0.r",sep=""),local=TRUE)
 source(paste(adir,"/jacobian.r",sep=""),local=TRUE)
-source(paste(adir,"/jacobian_0.r",sep=""),local=TRUE)
+source(paste(gdir,"/transform.r",sep=""),local=TRUE)
 
 # directory to test files
 tdir = "../Test"
@@ -33,19 +33,9 @@ cat("\n")
 source(paste(tdir,"/test_rom_o1.r",sep=""),local=TRUE)
 cat("\n")
 
-print("***** test_rom_o2-0.r *****")
-cat("\n")
-source(paste(tdir,"/test_rom_o2-0.r",sep=""),local=TRUE)
-cat("\n")
-
 print("***** test_rom_o2.r *****")
 cat("\n")
 source(paste(tdir,"/test_rom_o2.r",sep=""),local=TRUE)
-cat("\n")
-
-print("***** test_rom_o3-0.r *****")
-cat("\n")
-source(paste(tdir,"/test_rom_o3-0.r",sep=""),local=TRUE)
 cat("\n")
 
 print("***** test_rom_o3.r *****")

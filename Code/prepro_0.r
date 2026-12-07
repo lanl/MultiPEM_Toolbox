@@ -387,14 +387,29 @@ prepro_0 = function(p_cal,gdir,adir,rdir,ndir,tnames,nimp=1,bopt=FALSE,
   }
 
   # Update p_cal for fast computations
+  # native_scale.r supplies cov_from_chol/chol_factor/vc_native used by pc_0
+  # (make_par_0). pc_0 is attached to p_cal and re-invoked per imputation later,
+  # so its defining frame (this one) must carry these helpers.
+  source(paste(gdir,"/param_blocks.r",sep=""),local=TRUE)
+  source(paste(gdir,"/native_scale.r",sep=""),local=TRUE)
+  # Attach the native-scale constructors so predict.r (run later from a loaded
+  # .RData) reaches them via p_cal (mirrors p_cal$notExp); same two fields as
+  # prepro_cal.r / prepro.r.
+  p_cal$cov_from_chol = cov_from_chol
+  p_cal$vc_native = vc_native
+  p_cal$coef_reparam_merged = coef_reparam_merged
+  # per-run memoization cache for coef_reparam_merged (keyed by hh:rr:tt:...)
+  p_cal$coef_reparam_cache = new.env(parent = emptyenv())
   source(paste(gdir,"/make_par_0.r",sep=""),local=TRUE)
   p_cal$pc_0 = pc_0
-  p_cal = pc_0(p_cal$mle_cal, p_cal)
-  if( exists("mpi",where=p_cal,inherits=FALSE) ){
+  if( is.null(p_cal$est$mle) || is.null(p_cal$est$mle$opt) ){
+    stop("Stage-2 preprocessing: calibration MLE estimate (p_cal$est$mle$opt) is unavailable; the first-stage extract_estimates may have failed.")
+  }
+  p_cal = pc_0(p_cal$est$mle$opt, p_cal)
+  if( !is.null(p_cal$est$post) && !is.null(p_cal$est$post$opt) ){
     if( nimp > 1 ){
-      mpi = as.matrix(p_cal$mpi)
+      mpi = as.matrix(p_cal$est$post$opt)
       nmpi = nrow(mpi)
-      p_cal$mpi = NULL
       if( nmpi < nimp ){
         print(paste("The amount of posterior samples available is ",
                     "insufficient for the requested number of ",
@@ -407,13 +422,14 @@ prepro_0 = function(p_cal,gdir,adir,rdir,ndir,tnames,nimp=1,bopt=FALSE,
       }
       if( nmpi > 1 ){
         imp_samp = round(seq(1,nmpi,length=nimp))
-        p_cal$mpi = mpi[imp_samp,,drop=FALSE]
+        p_cal$imp_samp = imp_samp
       } else {
         print(paste("Insufficient posterior samples for multiple ",
                     "imputation.",sep=""))
         cat("\n")
+        p_cal$imp_samp = NULL
       }
-    } else { p_cal$mpi = NULL }
+    } else { p_cal$imp_samp = NULL }
   }
   p_cal$nimp = nimp
 

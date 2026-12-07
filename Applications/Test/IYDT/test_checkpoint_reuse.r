@@ -7,7 +7,8 @@ calibration_params <- list(
   pbeta = 5, iresp = TRUE, yield_scaling = 1 / 3,
   X = as.matrix(calibration_data[, c("lRange", "W", "C2N", "HOB")]),
   cal = FALSE, cal_par_names = character(), ncalp = 0,
-  theta_names = character(), notExp = notExp, dnotExp = dnotExp
+  theta_names = character(), notExp = notExp, dnotExp = dnotExp,
+  coef_reparam = list(list(idx = 3L, sign = -1))
 )
 benchmark <- f_s(true_beta, calibration_params)
 objective <- function(intercept) {
@@ -28,11 +29,13 @@ event_data <- read.csv(
 )
 event_function <- function(state) {
   params <- list(
-    beta = state$beta, theta_names = c("W", "HOB"), iresp = TRUE,
+    pbeta = length(state$beta), cal = FALSE,
+    theta_names = c("W", "HOB"), iresp = TRUE,
     yield_scaling = 1 / 3,
-    X = as.matrix(event_data[, "lRange", drop = FALSE]), notExp = notExp
+    X = as.matrix(event_data[, "lRange", drop = FALSE]), notExp = notExp,
+    coef_reparam = list(list(idx = 3L, sign = -1))
   )
-  f0_s(unlist(event_data[1, c("W", "HOB")], use.names = FALSE), params)
+  f_s(c(state$beta, unlist(event_data[1, c("W", "HOB")], use.names = FALSE)), params)
 }
 check_checkpoint_reuse(
   "IYDT pristine calibration checkpoint reuse", calibration_state, event_function

@@ -31,19 +31,7 @@ gll_0 = function(x, pc)
     }
   }
   if( exists("itheta0_bounds",where=pc,inherits=FALSE) ){
-    ith0_bds = pc$itheta0_bounds
-    dx_b = rep(1,pc$ntheta0)
-    if( length(ith0_bds[[1]]) > 0 ){
-      dx_b[ith0_bds[[1]]] = pc$dnotExp(x[ith0_bds[[1]]])
-    }
-    if( length(ith0_bds[[2]]) > 0 ){
-      dx_b[ith0_bds[[2]]] = -pc$dnotExp(x[ith0_bds[[2]]])
-    }
-    if( length(ith0_bds[[3]]) > 0 ){
-      tau = pc$notExp(x[ith0_bds[[3]]])
-      dx_b[ith0_bds[[3]]] = pc$dnotExp(x[ith0_bds[[3]]])*
-                            pc$theta0_range/(1+tau)^2
-    }
+    dx_b = theta0_bound_jacobian(x, pc)
     x = pc$transform(x, pc=pc)
   }
 
@@ -72,6 +60,12 @@ gll_0 = function(x, pc)
       # Copy the named llpars fields into pm.
       list2env(pc$h[[hh]]$llpars, envir=pm)
     }
+    # Stage 2 reuses the stage-1 forward model/jacobian "f"/"g" (not "f0"/"g0"):
+    # the fixed calibration coefficients are prepended as c(beta_t, theta0), the
+    # calibration-parameter block is disabled, and the theta0 derivative block is
+    # taken from the (possibly list) jacobian return -- the convention
+    # info_likelihood_0.r / predict.r / the joint run already use.
+    pm$cal = FALSE
 
     # extract forward model parameters for phenomenology "hh"
     if( pc$pbeta > 0 && any(pc$h[[hh]]$pbeta > 0) ){
@@ -152,13 +146,16 @@ gll_0 = function(x, pc)
           beta_t[pc$h[[hh]]$ibetar[[(tt-1)*Rh+rr]]] = betar
           beta_t[pc$h[[hh]]$ibetatr[[(tt-1)*Rh+rr]]] = betatr
         }
-        pm$beta = beta_t
+        pm$pbeta = length(beta_t)
+        # merged-space coefficient-reparam spec for the forward model/jacobian
+        pm$coef_reparam = coef_reparam_merged(pc,hh,rr,tt,
+                                              !is.null(betar),!is.null(betatr))
         if( "iResponse" %in% pnames ){
           pm$iresp = pc$h[[hh]]$iResponse[rr]
         }
 
-        # calculate forward model
-        yhat = pc$ffm[[pc$h[[hh]]$f0[rr]]](zeta0,pm)
+        # calculate forward model (stage-1 "f" with fixed beta prepended)
+        yhat = pc$ffm[[pc$h[[hh]]$f[rr]]](c(beta_t,zeta0),pm)
         # Return a full-length NaN gradient (length pc$ntheta0, the normal
         # return length) so it stays conformable; corresponds to ll_0
         # returning -Inf here.
@@ -167,8 +164,10 @@ gll_0 = function(x, pc)
         # calculate residual vector
         resid = c(resid,pc$h[[hh]]$Y0[[rr]] - yhat)
 
-        # calculate components of Jacobian matrix
-        jac = pc$gfm[[pc$h[[hh]]$g0[rr]]](zeta0,pm)
+        # calculate components of Jacobian matrix (stage-1 "g"; take the theta0
+        # derivative block from the list return, discarding jbeta/jcalp)
+        jac = pc$gfm[[pc$h[[hh]]$g[rr]]](c(beta_t,zeta0),pm)
+        if( is.list(jac) ){ jac = jac$jtheta }
         Jac_th0 = rbind(Jac_th0,jac)
       }
     }

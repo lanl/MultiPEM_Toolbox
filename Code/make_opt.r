@@ -1,7 +1,15 @@
 ########################################################################
 #                                                                      #
 # This file contains code for organizing the parameter values provided #
-# to the function.                                                     #
+# to the function into a labeled list by block (theta0, calp, w_eiv,   #
+# beta, tbeta, vc_1, vc_2, eps).                                       #
+#                                                                      #
+# The block order and sizes come from param_blocks.r (the single       #
+# source of truth); make_opt() slices `xfin` by the index ranges that  #
+# oracle returns rather than re-deriving the offsets by hand. The      #
+# returned list structure is unchanged from the prior implementation.  #
+# param_blocks.r must be sourced before this file (the calc_* drivers  #
+# source it immediately prior).                                        #
 #                                                                      #
 # © 2023. Triad National Security, LLC. All rights reserved.           #
 # This program was produced under U.S. Government contract             #
@@ -20,86 +28,58 @@
 
 make_opt = function(xfin, pc)
 {
-  # list of parameter values
+  # non-Bayesian (nmpars-length) blocks of the calibration layout, in order
+  blk = Filter(function(b) !isTRUE(b$bayes), param_blocks(pc, "calibration"))
+
+  # concatenate the xfin values for all blocks of a given group, in block order
+  grab = function(g) {
+    bs = Filter(function(b) b$group == g, blk)
+    if( !length(bs) ) return(NULL)
+    unlist(lapply(bs, function(b) xfin[b$idx]), use.names = FALSE)
+  }
+
+  # list of parameter values (same elements / gating as the prior hand-rolled walk)
   opt = list()
 
-  # collect new event inference parameters
+  # new event inference parameters
   if( exists("nev",where=pc,inherits=FALSE) && pc$nev ){
-    opt$theta0 = xfin[1:pc$ntheta0]
-    xfin = xfin[-(1:pc$ntheta0)]
+    opt$theta0 = grab("theta0")
   }
 
-  # collect calibration inference parameters
+  # calibration inference parameters
   if( pc$ncalp > 0 ){
-    xfin_calp = xfin[1:pc$ncalp]
+    xfin_calp = grab("calp")
     names(xfin_calp) = pc$cal_par_names
     opt$calp = xfin_calp
-    xfin = xfin[-(1:pc$ncalp)]
   }
 
-  # collect errors-in-variables inference parameters
+  # errors-in-variables inference parameters
   if( pc$nsource > 0 ){
-    xfin_eiv = xfin[1:pc$nsource]
+    xfin_eiv = grab("eiv")
     names(xfin_eiv) = pc$eiv_sources
     opt$w_eiv = xfin_eiv
-    xfin = xfin[-(1:pc$nsource)]
   }
 
-  # collect common coefficients by response
+  # common coefficients by response
   if( pc$pbeta > 0 ){
-    opt$beta = NULL
-    for( hh in 1:pc$H ){
-      pbeta = sum(pc$h[[hh]]$pbeta)
-      if( pbeta > 0 ){
-        opt$beta = c(opt$beta, xfin[1:pbeta])
-        xfin = xfin[-(1:pbeta)]
-      }
-    }
+    opt$beta = grab("beta")
   }
 
-  # collect emplacement condition dependent coefficients by response
+  # emplacement condition dependent coefficients by response
   if( pc$ptbeta > 0 ){
-    opt$tbeta = NULL
-    for( hh in 1:pc$H ){
-      if( "ptbeta" %in% names(pc$h[[hh]]) ){
-        ptbeta = sum(pc$h[[hh]]$ptbeta)
-      } else { ptbeta = 0 }
-      if( ptbeta > 0 ){
-        opt$tbeta = c(opt$tbeta, xfin[1:ptbeta])
-        xfin = xfin[-(1:ptbeta)]
-      }
-    }
+    opt$tbeta = grab("betat")
   }
 
-  # collect variance components by response
+  # variance components by response
   if( pc$pvc_1 > 0 ){
-    opt$vc_1 = NULL
-    for( hh in 1:pc$H ){
-      pvc_1 = sum(pc$h[[hh]]$pvc_1)
-      if( pvc_1 > 0 ){
-        opt$vc_1 = c(opt$vc_1, xfin[1:pvc_1])
-        xfin = xfin[-(1:pvc_1)]
-      }
-    }
+    opt$vc_1 = grab("vc_1")
   }
   if( pc$pvc_2 > 0 ){
-    opt$vc_2 = NULL
-    for( hh in 1:pc$H ){
-      pvc_2 = sum(pc$h[[hh]]$pvc_2)
-      if( pvc_2 > 0 ){
-        opt$vc_2 = c(opt$vc_2, xfin[1:pvc_2])
-        xfin = xfin[-(1:pvc_2)]
-      }
-    }
+    opt$vc_2 = grab("vc_2")
   }
 
-  # collect observational error covariance parameters
-  opt$eps = NULL
-  for( hh in 1:pc$H ){
-    ncpar = pc$h[[hh]]$Rh*(pc$h[[hh]]$Rh+1)/2
-    opt$eps = c(opt$eps, xfin[1:ncpar])
-    xfin = xfin[-(1:ncpar)]
-  }
+  # observational error covariance parameters
+  opt$eps = grab("eps")
 
   return(opt)
 }

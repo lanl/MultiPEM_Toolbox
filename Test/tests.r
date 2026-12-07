@@ -41,3 +41,18 @@ cat("\n")
 print("***** test_information.r *****")
 cat("\n")
 source(paste(tdir,"/test_information.r",sep=""),local=TRUE)
+cat("\n")
+
+print("***** test_param_blocks.r *****")
+cat("\n")
+source(paste(tdir,"/test_param_blocks.r",sep=""),local=TRUE)
+cat("\n")
+
+print("***** test_native_scale.r *****")
+cat("\n")
+source(paste(tdir,"/test_native_scale.r",sep=""),local=TRUE)
+cat("\n")
+
+print("***** test_extract_estimates.r *****")
+cat("\n")
+source(paste(tdir,"/test_extract_estimates.r",sep=""),local=TRUE)

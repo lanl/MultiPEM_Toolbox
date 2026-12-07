@@ -37,7 +37,8 @@ base_x <- matrix(
 base_params <- list(
   pbeta = 5, cal = FALSE, cal_par_names = character(), ncalp = 0,
   theta_names = character(), iresp = TRUE, yield_scaling = 1 / 3,
-  X = base_x, notExp = soft_exp
+  X = base_x, notExp = soft_exp,
+  coef_reparam = list(list(idx = 3L, sign = -1))
 )
 beta <- c(1.1, -0.65, 0.4, 0.08, -0.3)
 

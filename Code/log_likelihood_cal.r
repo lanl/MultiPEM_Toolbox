@@ -112,7 +112,7 @@ ll_cal = function(x, pc)
       for( rr in 1:Rh ){
         pvc_1 = pc$h[[hh]]$pvc_1[rr]
         if( pvc_1 > 0 ){
-          Sigma_hr1[[rr]] = Diagonal(pvc_1,exp(vc1_all[1:pvc_1]))
+          Sigma_hr1[[rr]] = Diagonal(pvc_1,vc_native(vc1_all[1:pvc_1]))
           vc1_all = vc1_all[-(1:pvc_1)]
         }
       }
@@ -124,20 +124,17 @@ ll_cal = function(x, pc)
       for( rr in 1:Rh ){
         pvc_2 = pc$h[[hh]]$pvc_2[rr]
         if( pvc_2 > 0 ){
-          Sigma_hr2[[rr]] = Diagonal(pvc_2,exp(vc2_all[1:pvc_2]))
+          Sigma_hr2[[rr]] = Diagonal(pvc_2,vc_native(vc2_all[1:pvc_2]))
           vc2_all = vc2_all[-(1:pvc_2)]
         }
       }
     }
-    # construct observational error
-    # covariance matrices
-    L_h = Diagonal(Rh,exp(x[1:Rh]))
-    x = x[-(1:Rh)]
-    if( Rh > 1 ){
-      L_h[upper.tri(L_h)] = x[1:choose(Rh,2)]
-      x = x[-(1:choose(Rh,2))]
-    }
-    Sigma_h = t(L_h) %*% L_h
+    # construct observational error covariance matrix from its packed Cholesky
+    # block (log-SD diagonal + raw off-diagonals) via the shared native_scale
+    # constructor, consuming those entries from the parameter remainder.
+    neps = Rh + if( Rh > 1 ){ choose(Rh,2) } else { 0 }
+    Sigma_h = cov_from_chol(x[1:neps], Rh, sparse=TRUE)
+    x = x[-(1:neps)]
 
     # setup for calibration inference parameters
     if( "cal_par_names" %in% names(pc$h[[hh]]) ){
@@ -248,6 +245,9 @@ ll_cal = function(x, pc)
               beta_t[pc$h[[hh]]$ibetatr[[(tt-1)*Rh+rr]]] = betatr
             }
             pm$pbeta = length(beta_t)
+            # merged-space coefficient-reparam spec for the forward model
+            pm$coef_reparam = coef_reparam_merged(pc,hh,rr,tt,
+                                                  !is.null(betar),!is.null(betatr))
             if( "iResponse" %in% pnames ){
               pm$iresp = pc$h[[hh]]$iResponse[rr]
             }

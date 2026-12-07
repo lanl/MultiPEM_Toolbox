@@ -20,7 +20,7 @@
 
 source("../../../Code/predict.r")
 
-pred_mle = predict(p_cal$mle, p_cal)
+pred_mle = predict((if(!is.null(p_cal$est$mle_0)) p_cal$est$mle_0 else p_cal$est$mle)$opt, p_cal)
 
 pcol = c("black","red","green")
 for( hh in 1:p_cal$H ){
