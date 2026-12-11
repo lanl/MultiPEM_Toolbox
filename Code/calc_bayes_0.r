@@ -855,11 +855,15 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
       ncor_tot = ncor_mc*ncor_smc
       if( ncor_tot > ncor_av ){ ncor_mc = ncor_av %/% ncor_smc }
     } else { ncor_smc = 1 }
+    # Nested SMC plan: set workers only on a non-sequential level. Passing
+    # workers= to a "sequential" level makes future's tweak() emit "Detected
+    # unknown future arguments: 'workers'" (harmless but noisy), so leave a
+    # sequential level bare.
     if( ncor_mc == 1 ){ pl_1 = "sequential"
-    } else { pl_1 = pl }
+    } else { pl_1 = tweak(pl,workers=ncor_mc) }
     if( ncor_smc == 1 ){ pl_2 = "sequential"
-    } else { pl_2 = pl }
-    plan(list(tweak(pl_1,workers=ncor_mc),tweak(pl_2,workers=ncor_smc)))
+    } else { pl_2 = tweak(pl,workers=ncor_smc) }
+    plan(list(pl_1,pl_2))
     # initial sampling ranges
     if( is.null(lb_smc) ){ slb = rep(-Inf,p_cal$ntheta0)
     } else { slb = lb_smc }
