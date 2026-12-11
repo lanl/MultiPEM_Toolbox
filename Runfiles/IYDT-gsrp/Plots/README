@@ -1,0 +1,55 @@
+# Post-processing plots
+
+Scripts here summarize results **across analyses** (e.g. `plot_post_0.r`,
+`multipem.r`). They obtain their samples and estimates from each analysis's
+saved workspace (`.RData`), reading `p_cal$est` — posterior samples, MLEs, and
+their uncertainty — rather than any manually-exported sample file.
+
+**Workflow:** run the analyses you want to summarize first; each must complete
+the second stage (`runMPEM_0.r`) so its `.RData` holds `p_cal$est$post_0`. Then
+run the plotting script from this directory. Nothing needs to be exported or
+copied by hand.
+
+**Which analyses:** each script lists the analysis **directories** it reads near
+its top (for example `../Seismic/I-SUGAR-hob-0`, `../4-Phen/I-SUGAR-hob-0`, or,
+for the MS-DC aggregators, `../Seismic/DC-0-mc`). Edit those paths to point at
+the runs you want.
+
+## Helpers: `Code/results_io.r`
+
+`Code/results_io.r` provides two helpers for reading estimates out of a saved
+analysis. Source it together with `Code/extract_estimates.r` (which defines the
+`est_native` / `est_opt` accessors it uses):
+
+- `est_from_results(dir, which = "post_0", group = "theta0", scale = "native")`
+  loads `dir/.RData` into a throw-away environment and returns one estimate
+  block:
+    - `which`  — estimate name on `p_cal$est`: `"post_0"` / `"mle_0"` / `"map_0"`
+      for the new-event stage, `"post"` / `"mle"` / `"map"` for calibration.
+    - `group`  — parameter block: `"theta0"`, `"beta"`, `"betat"`, `"calp"`, ...
+    - `scale`  — `"native"` (reporting scale, e.g. log-yield and HOB) or `"opt"`
+      (optimization scale).
+  Returns `NULL` (with a warning) if the workspace or the requested estimate is
+  absent, so a caller can detect analyses that have not been run.
+- `load_results_est(dir)` returns the whole `p_cal$est` list from `dir/.RData`,
+  for when a script also needs the uncertainty (e.g. `est$mle_0$uq`).
+
+Loading is done into a private environment, so these never clobber the caller's
+objects.
+
+### Example
+
+```r
+gen_dir <- "../../../Code"
+source(paste(gen_dir, "/extract_estimates.r", sep = ""))
+source(paste(gen_dir, "/results_io.r", sep = ""))
+
+# new-event posterior samples (native scale: log-yield, HOB) from two analyses
+samp_s <- est_from_results("../Seismic/I-SUGAR-hob-0")
+samp_4 <- est_from_results("../4-Phen/I-SUGAR-hob-0")
+
+# event MLE plus its asymptotic covariance, for a confidence interval
+es   <- load_results_est("../Seismic/I-SUGAR-hob-0")
+w    <- est_native(es$mle_0, "theta0")[1]          # log-yield MLE
+se_w <- sqrt(diag(as.matrix(es$mle_0$uq$II_nev)))[1]
+```

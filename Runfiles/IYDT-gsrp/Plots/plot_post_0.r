@@ -18,23 +18,24 @@
 #                                                                      #
 ########################################################################
 
-samp_s = as.matrix(read.table(
-         "../Seismic/I-SUGAR-hob-0/postsamp_seismic_0.txt"))
-samp_a = as.matrix(read.table(
-       "../Acoustic/I-SUGAR-hob-0/postsamp_acoustic_0.txt"))
-samp_o = as.matrix(read.table(
-         "../Optical/I-SUGAR-hob-0/postsamp_optical_0.txt"))
-samp_o_eiv = as.matrix(read.table(
-             paste("../Optical/I-EIV-SUGAR-hob-0/",
-                   "postsamp_optical_eiv_0.txt",sep="")))
-samp_c = as.matrix(read.table(
-               "../Crater/I-SUGAR-0/postsamp_crater_0.txt"))
-samp_c_eiv = as.matrix(read.table(
-   "../Crater/I-EIV-SUGAR-0/postsamp_crater_eiv_0.txt"))
-samp_4 = as.matrix(read.table(
-            "../4-Phen/I-SUGAR-hob-0/postsamp_4phen_0.txt"))
-samp_4_eiv = as.matrix(read.table(
-"../4-Phen/I-EIV-SUGAR-hob-0/postsamp_4phen_eiv_0.txt"))
+# Posterior samples of the new-event parameters (native scale: log-yield W and
+# HOB/DOB) are read directly from each analysis's saved workspace
+# (p_cal$est$post_0) via est_from_results(), so no manually-exported sample
+# files are needed. Edit the directories below to point at the relevant
+# single-/multi-phenomenology results; each analysis must have been run through
+# the second stage (runMPEM_0.r) so its .RData holds p_cal$est$post_0.
+gen_dir <- "../../../Code"
+source(paste(gen_dir,"/extract_estimates.r",sep=""))
+source(paste(gen_dir,"/results_io.r",sep=""))
+
+samp_s     = as.matrix(est_from_results("../Seismic/I-SUGAR-hob-0"))
+samp_a     = as.matrix(est_from_results("../Acoustic/I-SUGAR-hob-0"))
+samp_o     = as.matrix(est_from_results("../Optical/I-SUGAR-hob-0"))
+samp_o_eiv = as.matrix(est_from_results("../Optical/I-EIV-SUGAR-hob-0"))
+samp_c     = as.matrix(est_from_results("../Crater/I-SUGAR-0"))
+samp_c_eiv = as.matrix(est_from_results("../Crater/I-EIV-SUGAR-0"))
+samp_4     = as.matrix(est_from_results("../4-Phen/I-SUGAR-hob-0"))
+samp_4_eiv = as.matrix(est_from_results("../4-Phen/I-EIV-SUGAR-hob-0"))
 
 w_lb = min(samp_s[,1],samp_a[,1],samp_o[,1],samp_c,samp_4[,1])
 w_ub = max(samp_s[,1],samp_a[,1],samp_o[,1],samp_c,samp_4[,1])

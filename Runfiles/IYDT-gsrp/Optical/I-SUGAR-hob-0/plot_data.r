@@ -30,19 +30,33 @@ y_eff <- function(h_s,tmin,beta)
 gen_dir <- "../../../Code"
 source(paste(gen_dir,"/transform.r",sep=""))
 
-data_cal <- read.csv("../../Data/optical_cal.csv")
+# New-event ground truth (true yield W, HOB) is read from the canonical
+# new-event data file (these are estimated unknowns, not stored in p_cal); every
+# other quantity is taken from the data as ingested into p_cal, so no
+# calibration data file is read.
 data_new <- read.csv("../../Data/optical_new.csv")
 f1 <- 10^3; f2 <- 10^3;
-w_all <- c(data_cal$W,data_new$W)
+ns <- p_cal$h[[1]]$nsource
+# Per-observation response and covariate vectors in source order (matching the
+# plotting loops, which consume si_all source by source). Covariates come from
+# p_cal$h$X; the new-event source's W / HOB (absent -- they are theta0) fall
+# back to the validation truth in data_new.
+Yrr <- function(rr, f) unlist(lapply(1:ns,
+         function(ii) exp(p_cal$h[[1]]$Y[[ii]][[rr]])*f))
+col_rr <- function(rr, nm) unlist(lapply(1:ns, function(ii){
+            x <- p_cal$h[[1]]$X[[ii]][[rr]][[nm]]
+            if( is.null(x) ){ rep(data_new[[nm]][1],
+                                  length(p_cal$h[[1]]$Y[[ii]][[rr]])) } else x }))
+w_all <- col_rr(1,"W")
 y_all <- exp(w_all)/10^6
-y1_all <- exp(c(data_cal$Y1,data_new$Y1))*f1
+y1_all <- Yrr(1,f1)
 sy1_all <- y1_all/exp(w_all/3)/
-           exp(c(data_cal$logPressureSc,data_new$logPressureSc))^(1/3)*
-           exp(c(data_cal$logTempSc,data_new$logTempSc))^(1/2)
-y2_all <- exp(c(data_cal$Y2,data_new$Y2))*f2
-sy2_all <- y2_all/exp(w_all/3)/
-           exp(c(data_cal$logPressureSc,data_new$logPressureSc))^(1/3)*
-           exp(c(data_cal$logTempSc,data_new$logTempSc))^(1/2)
+           exp(col_rr(1,"logPressureSc"))^(1/3)*
+           exp(col_rr(1,"logTempSc"))^(1/2)
+y2_all <- Yrr(2,f2)
+sy2_all <- y2_all/exp(col_rr(2,"W")/3)/
+           exp(col_rr(2,"logPressureSc"))^(1/3)*
+           exp(col_rr(2,"logTempSc"))^(1/2)
 
 # Whitaker-Symbalisty coefficient estimates
 beta <- c(-10.5121285,0.3674431,-0.4621065,-0.8703267)
@@ -50,7 +64,7 @@ beta[3] = notExp(beta[3])
 beta[4] = notExp(beta[4])
 
 tmin_all <- exp(beta[1]+beta[2]*w_all)
-h_all <- c(data_cal$HOB,data_new$HOB)
+h_all <- col_rr(1,"HOB")
 h_s <- h_all/exp(w_all/3)
 yeff_all <- y_eff(h_s,tmin_all,beta)
 si_all <- (yeff_all >= 2*y_all)

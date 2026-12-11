@@ -17,18 +17,31 @@
 #                                                                      #
 ########################################################################
 
-data_cal <- read.csv("../../Data/acoustic_cal.csv")
+# New-event ground truth (true yield W, HOB) is read from the canonical
+# new-event data file (these are estimated unknowns, not stored in p_cal); every
+# other quantity is taken from the data as ingested into p_cal, so no
+# calibration data file is read.
 data_new <- read.csv("../../Data/acoustic_new.csv")
 f1 <- 1; f2 <- 1;
-w_all <- c(data_cal$W,data_new$W)
-y1_all <- exp(c(data_cal$Y1,data_new$Y1))*f1
-sy1_all <- y1_all/exp(w_all/3)/
-           exp(c(data_cal$logPressureSc,data_new$logPressureSc))^(2/3)*
-           exp(c(data_cal$logTempSc,data_new$logTempSc))^(1/2)
-y2_all <- exp(c(data_cal$Y2,data_new$Y2))*f2
-sy2_all <- y2_all/exp(w_all/3)/
-           exp(c(data_cal$logPressureSc,data_new$logPressureSc))^(1/3)*
-           exp(c(data_cal$logTempSc,data_new$logTempSc))^(1/2)
+ns <- p_cal$h[[1]]$nsource
+# Per-observation response (f*exp(Y)) and covariate vectors, accumulated in
+# source order (matching the plotting loops). Covariates come from p_cal$h$X;
+# the new-event source's W (absent -- it is theta0) falls back to the validation
+# truth in data_new.
+Yrr <- function(rr, f) unlist(lapply(1:ns,
+         function(ii) exp(p_cal$h[[1]]$Y[[ii]][[rr]])*f))
+col_rr <- function(rr, nm) unlist(lapply(1:ns, function(ii){
+            x <- p_cal$h[[1]]$X[[ii]][[rr]][[nm]]
+            if( is.null(x) ){ rep(data_new[[nm]][1],
+                                  length(p_cal$h[[1]]$Y[[ii]][[rr]])) } else x }))
+y1_all <- Yrr(1,f1)
+sy1_all <- y1_all/exp(col_rr(1,"W")/3)/
+           exp(col_rr(1,"logPressureSc"))^(2/3)*
+           exp(col_rr(1,"logTempSc"))^(1/2)
+y2_all <- Yrr(2,f2)
+sy2_all <- y2_all/exp(col_rr(2,"W")/3)/
+           exp(col_rr(2,"logPressureSc"))^(1/3)*
+           exp(col_rr(2,"logTempSc"))^(1/2)
 
 options(scipen=999)
 pdf("data_all_acoustic.pdf")

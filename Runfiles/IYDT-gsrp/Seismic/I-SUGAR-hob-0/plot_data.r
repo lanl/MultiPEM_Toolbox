@@ -17,12 +17,24 @@
 #                                                                      #
 ########################################################################
 
-data_cal <- read.csv("../../Data/seismic_cal.csv")
+# New-event ground truth (true yield W, HOB for the validation event) -- these
+# are the estimated unknowns, so they are not stored in p_cal and are read from
+# the canonical new-event data file. Every other quantity below is taken from the
+# data as ingested into p_cal (p_cal$h[[1]]$Y responses, p_cal$h[[1]]$X
+# covariates), so no calibration data file is read.
 data_new <- read.csv("../../Data/seismic_new.csv")
 f1 <- 10^9; f2 <- 10^6;
-y1_all <- exp(c(data_cal$Y1,data_new$Y1))*f1
-sy1_all <- y1_all/exp(c(data_cal$W,data_new$W))^(1/3)
-y2_all <- exp(c(data_cal$Y2,data_new$Y2))*f2
+ns <- p_cal$h[[1]]$nsource
+# Cube-root-yield scaling uses each source's W: calibration W from p_cal, the
+# new-event source's true W from the validation data.
+Wsrc <- function(ii){
+  if( ii == ns ){ rep(data_new$W[1], length(p_cal$h[[1]]$Y[[ii]][[1]]))
+  } else { p_cal$h[[1]]$X[[ii]][[1]]$W }
+}
+y1_all  <- unlist(lapply(1:ns, function(ii) exp(p_cal$h[[1]]$Y[[ii]][[1]])*f1))
+y2_all  <- unlist(lapply(1:ns, function(ii) exp(p_cal$h[[1]]$Y[[ii]][[2]])*f2))
+sy1_all <- unlist(lapply(1:ns,
+             function(ii) exp(p_cal$h[[1]]$Y[[ii]][[1]])*f1/exp(Wsrc(ii))^(1/3)))
 sy2_all <- y2_all
 
 pdf("data_all_seismic.pdf")
