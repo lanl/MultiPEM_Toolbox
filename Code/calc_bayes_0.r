@@ -437,9 +437,10 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
       } else { xi = rbind(xi, map$par) }
       si = sample(10000,ncor_mc)
       ptm = proc.time()
+      IHess_mat = as.matrix(p_cal$IHess)
       fram = lapply(1:ncor_mc, function(qq) { future(MCMC(lpost_0,
                                nburn+round(nmcmc/ncor_mc),init=xi[qq,],
-                               scale = as.matrix(p_cal$IHess),
+                               scale = IHess_mat,
                                acc.rate=0.234,showProgressBar=FALSE,
                                pc=p_cal),seed=si[qq]) })
       ram = lapply(fram,value)
@@ -467,10 +468,11 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
         xi = rbind(xi, map$par*(1+runif(p_cal$ntheta0,-eps,eps)))
       }
       ptm = proc.time()
+      IHess_mat = as.matrix(p_cal$IHess)
       fram = foreach( qq = 1:nimp ) %dofuture% {
                q_cal = p_cal$pc_0(p_cal$est$post$opt[p_cal$imp_samp[qq], ], p_cal)
                MCMC(lpost_0,nburn+nmcmc,init=xi[qq,],
-                    scale = as.matrix(p_cal$IHess),
+                    scale = IHess_mat,
                     acc.rate=0.234,showProgressBar=FALSE,
                     pc=q_cal)
              } %seed% TRUE
@@ -522,9 +524,10 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
       ll_0_mod = function(x, pc=p_cal){ -2*pc$ll_0(x, pc) }
       lprior_0_mod = function(x, pc=p_cal){ -2*pc$lprior_0(x, pc) }
       ptm = proc.time()
+      IHess_mat = as.matrix(p_cal$IHess)
       ffme = lapply(1:ncor_mc, function(qq) { future(modMCMC(
                             ll_0_mod,xi[qq,],pc=p_cal,
-                            jump=as.matrix(p_cal$IHess),
+                            jump=IHess_mat,
                             lower=rep(-Inf,p_cal$ntheta0),
                             upper=rep(Inf,p_cal$ntheta0),
                             prior=lprior_0_mod,
@@ -561,10 +564,11 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
       ll_0_mod = function(x, pc=p_cal){ -2*pc$ll_0(x, pc) }
       lprior_0_mod = function(x, pc=p_cal){ -2*pc$lprior_0(x, pc) }
       ptm = proc.time()
+      IHess_mat = as.matrix(p_cal$IHess)
       fme = foreach( qq = 1:nimp ) %dofuture% {
               q_cal = p_cal$pc_0(p_cal$est$post$opt[p_cal$imp_samp[qq], ], p_cal)
               modMCMC(ll_0_mod,xi[qq,],pc=q_cal,
-                      jump=as.matrix(p_cal$IHess),
+                      jump=IHess_mat,
                       lower=rep(-Inf,p_cal$ntheta0),
                       upper=rep(Inf,p_cal$ntheta0),
                       prior=lprior_0_mod,

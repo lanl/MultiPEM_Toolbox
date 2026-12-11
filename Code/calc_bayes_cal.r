@@ -496,9 +496,10 @@ calc_bayes_cal = function(p_cal,gdir,adir,nst=10,nburn=10000,
     } else { xi = rbind(xi, map$par) }
     si = sample(10000,ncor_mc)
     ptm = proc.time()
+    IHess_mat = as.matrix(p_cal$IHess)
     fram = lapply(1:ncor_mc, function(qq) { future(MCMC(lpost_full,
                              nburn+round(nmcmc/ncor_mc),init=xi[qq,],
-                             scale = as.matrix(p_cal$IHess),
+                             scale = IHess_mat,
                              acc.rate=0.234,showProgressBar=FALSE,
                              pc=p_cal),seed=si[qq]) })
     ram = lapply(fram,value)
@@ -542,9 +543,10 @@ calc_bayes_cal = function(p_cal,gdir,adir,nst=10,nburn=10000,
     ll_full_mod = function(x, pc=p_cal){ -2*pc$ll_full(x, pc) }
     lprior_mod = function(x, pc=p_cal){ -2*pc$lprior(x, pc) }
     ptm = proc.time()
+    IHess_mat = as.matrix(p_cal$IHess)
     ffme = lapply(1:ncor_mc, function(qq) { future(modMCMC(
                              ll_full_mod,xi[qq,],pc=p_cal,
-                             jump=as.matrix(p_cal$IHess),
+                             jump=IHess_mat,
                              lower=rep(-Inf,npars),upper=rep(Inf,npars),
                              prior=lprior_mod,
                              niter=nburn+round(nmcmc/ncor_mc),
