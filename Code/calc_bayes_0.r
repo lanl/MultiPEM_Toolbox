@@ -991,6 +991,23 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
   # END BAYESIAN ANALYSIS
   #
 
+  # Drop the transient parallel-sampling future objects from this frame before
+  # returning. The prior/likelihood closures attached to p_cal (p_cal$flp,
+  # p_cal$ll_0, ...) are sourced into this frame and close over it, so a
+  # retained future() object here would be serialized into the saved workspace
+  # and drag in future's captured globals (e.g. Matrix S4 method tables),
+  # producing a spurious "'package:...' may not be available when loading"
+  # warning on save.image().
+  for( .fobj in ls() ){
+    .fval = tryCatch(get(.fobj, inherits=FALSE), error=function(e) NULL)
+    if( inherits(.fval,"Future") ||
+        (is.list(.fval) && length(.fval) && inherits(.fval[[1]],"Future")) ){
+      rm(list=.fobj)
+    }
+  }
+  if( exists(".fobj", inherits=FALSE) ){ rm(.fobj) }
+  if( exists(".fval", inherits=FALSE) ){ rm(.fval) }
+
   return(p_cal)
 }
 
