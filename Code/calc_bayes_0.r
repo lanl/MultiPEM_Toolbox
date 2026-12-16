@@ -25,7 +25,7 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
                         igrck_pr=TRUE,igrck_po=TRUE,bfgs=TRUE,
                         itpr=FALSE,fpr_t=NULL,fgpr_t=NULL,imcmc="FME",
                         pl="multicore",ncor_smc=NULL,lb_smc=NULL,
-                        ub_smc=NULL,t_cal=NULL,nuts_metric="dense",
+                        ub_smc=NULL,smc_widen=TRUE,t_cal=NULL,nuts_metric="dense",
                         nuts_warmstart="auto")
 {
   #
@@ -58,8 +58,14 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
   # pl: strategy for running parallel jobs (see help for plan()
   #     function in future package)
   # ncor_smc: number of cores for inner parallelism of SMC algorithm
-  # lb_smc: lower bounds of new event parameters for SMC sampling
-  # ub_smc: upper bounds of new event parameters for SMC sampling
+  # lb_smc: optional lower clamps (NATIVE/reporting scale) on the SMC initial
+  #     seed for the new-event parameters; NULL leaves each parameter seeded
+  #     over its full native support (bounded) or MAP +/- k*sd (unbounded)
+  # ub_smc: optional upper clamps (NATIVE/reporting scale) on the SMC initial seed
+  # smc_widen: if TRUE (default), a post-seed check grows the initial seed on
+  #     unbounded / half-bounded OPEN directions when the posterior extends past
+  #     the default coverage (bounded directions are never widened, so the
+  #     optimization-scale boundary pile-up cannot recur)
   # t_cal: object used if bounds supplied to MLE optimization
   # nuts_metric: NUTS mass-matrix type, "dense" (Stan dense_e, default) or
   #     "diag" (Stan diag_e). Dense adapts a full covariance metric that
@@ -868,43 +874,105 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
     if( ncor_smc == 1 ){ pl_2 = "sequential"
     } else { pl_2 = tweak(pl,workers=ncor_smc) }
     plan(list(pl_1,pl_2))
-    # initial sampling ranges
-    if( is.null(lb_smc) ){ slb = rep(-Inf,p_cal$ntheta0)
-    } else { slb = lb_smc }
-    if( is.null(ub_smc) ){ sub = rep(Inf,p_cal$ntheta0)
-    } else { sub = ub_smc }
-    islb = is.infinite(slb); isub = is.infinite(sub);
-    if( any(islb) || any(isub) ){
-      # Derive the unbounded SMC sampling range(s) from the event MLE and its
-      # asymptotic covariance on the optimization scale. Prefer the calibration-
-      # adjusted covariance (II_nev_it); fall back to the new-event-only
-      # covariance (II_nev_0_it) when the adjusted form was not produced -- e.g.
-      # a two-stage event whose calibration-adjusted information is not positive
-      # definite -- so an unbounded range still yields finite bounds instead of
-      # NA (sqrt(diag(NULL)) would otherwise collapse to numeric(0)).
+    # Build the SMC initial particle pool on a scale matched to each new-event
+    # parameter's BOUND STRUCTURE, then map to the optimization scale via
+    # inv_transform. A uniform box on the OPTIMIZATION scale is the wrong initial
+    # distribution for a bounded parameter: the opt->native bound transform
+    # saturates, so a wide opt box maps almost entirely onto the native bounds and
+    # the particles (hence the posterior, under finite rejuvenation) pile up at
+    # the edges. Seeding bounded parameters uniformly on the NATIVE scale removes
+    # that pile-up. Widths for unbounded / half-bounded OPEN directions come from
+    # the POSTERIOR proposal covariance (inverse Hessian of the log-posterior at
+    # the MAP, prior-regularized) -- not the near-singular likelihood-only event
+    # MLE covariance, which is what made the old opt box enormous. Optional
+    # lb_smc/ub_smc clamp the seed on the NATIVE scale.
+    #
+    # Posterior proposal SDs (opt scale) from the MAP Hessian. map$par is the
+    # converged MAP from the optimization loop above; re-optimize from there with
+    # hessian=TRUE (converges immediately, requires no t_cal).
+    ksd = 8
+    smap = optim(map$par, fn=lpost_0, pc=p_cal, method="BFGS",
+                 control=list(fnscale=-1,maxit=1000), hessian=TRUE)
+    invH = tryCatch(solve(-smap$hessian), error=function(e) NULL)
+    if( is.null(invH) || any(!is.finite(diag(invH))) || any(diag(invH) <= 0) ){
+      # Posterior Hessian unusable: fall back to the event MLE covariance for the
+      # unbounded / half-bounded widths (bounded parameters do not use it).
       II_smc = p_cal$est$mle_0$uq$II_nev_it
       if( is.null(II_smc) ){ II_smc = p_cal$est$mle_0$uq$II_nev_0_it }
       if( is.null(II_smc) ){
-        stop(paste("Unbounded SMC sampling range requires an event MLE ",
-                   "covariance (II_nev_it or II_nev_0_it); provide finite ",
-                   "lb_smc / ub_smc instead.",sep=""))
+        stop(paste("SMC seeding requires a usable new-event posterior Hessian ",
+                   "or MLE covariance (II_nev_it / II_nev_0_it).",sep=""))
       }
-      sd_mle = sqrt(diag(II_smc))
-      if( any(islb) ){
-        jslb = which(islb)
-        slb[jslb] = p_cal$est$mle_0$opt[jslb] - 10*sd_mle[jslb]
+      sdp = sqrt(diag(II_smc))
+    } else { sdp = sqrt(diag(invH)) }
+    ctr = map$par
+    ith = p_cal$itheta0_bounds; tb = p_cal$theta0_bounds
+    is_low = (1:p_cal$ntheta0) %in% ith[[1]]   # lower-bounded (open above)
+    is_up  = (1:p_cal$ntheta0) %in% ith[[2]]   # upper-bounded (open below)
+    is_bth = (1:p_cal$ntheta0) %in% ith[[3]]   # both-bounded (no open side)
+    is_unb = !(is_low | is_up | is_bth)        # unbounded (open both sides)
+    # optional native-scale seed clamps (NULL -> no clamp)
+    clb = if( is.null(lb_smc) ){ rep(-Inf,p_cal$ntheta0) } else { lb_smc }
+    cub = if( is.null(ub_smc) ){ rep( Inf,p_cal$ntheta0) } else { ub_smc }
+    # Seed builder: native-scale uniform draws per component with coverage kv (in
+    # SDs) on the open directions, mapped to the optimization scale. Returns the
+    # opt-scale pool and the native draws (for the widen check).
+    seed_native = function(kv){
+      cnat = p_cal$transform(ctr, p_cal)
+      nhi  = p_cal$transform(ctr + kv*sdp, p_cal)
+      nlo  = p_cal$transform(ctr - kv*sdp, p_cal)
+      nat = matrix(0, p_cal$ntheta0, nmcmc)
+      for( j in 1:p_cal$ntheta0 ){
+        if( is_bth[j] ){               # both-bounded: native support (clamped)
+          lo = max(tb[j,1], clb[j]); hi = min(tb[j,2], cub[j])
+        } else if( is_low[j] ){        # lower-bounded: [bound, open above]
+          lo = max(tb[j,1], clb[j])
+          hi = if( is.finite(cub[j]) ){ cub[j] } else { nhi[j] }
+        } else if( is_up[j] ){         # upper-bounded: [open below, bound]
+          hi = min(tb[j,2], cub[j])
+          lo = if( is.finite(clb[j]) ){ clb[j] } else { nlo[j] }
+        } else {                       # unbounded: native == optimization scale
+          lo = if( is.finite(clb[j]) ){ clb[j] } else { ctr[j]-kv[j]*sdp[j] }
+          hi = if( is.finite(cub[j]) ){ cub[j] } else { ctr[j]+kv[j]*sdp[j] }
+        }
+        if( !is.finite(lo) || !is.finite(hi) || hi <= lo ){ lo = cnat[j]-1; hi = cnat[j]+1 }
+        m = 1.e-3*(hi-lo); nat[j,] = runif(nmcmc, lo+m, hi-m)
       }
-      if( any(isub) ){
-        jsub = which(isub)
-        sub[jsub] = p_cal$est$mle_0$opt[jsub] + 10*sd_mle[jsub]
+      list(opt = apply(nat, 2, function(col) p_cal$inv_transform(col, p_cal)),
+           nat = nat)
+    }
+    # Trap-safe post-seed widen: grow coverage ONLY on unbounded / half-bounded
+    # OPEN directions that are not user-clamped, when the likelihood-weighted mass
+    # hugs the seed's open edge (seed too narrow for a heavy tail / distant mode).
+    # Both-bounded parameters (and the bounded side of half-bounded ones) are
+    # never widened -- their seed already spans the full native support -- so the
+    # optimization-scale boundary pile-up cannot recur.
+    kv = rep(ksd, p_cal$ntheta0)
+    open_hi = (is_unb | is_low) & !is.finite(cub)   # open above, un-clamped
+    open_lo = (is_unb | is_up)  & !is.finite(clb)   # open below, un-clamped
+    seed = seed_native(kv)
+    if( smc_widen && (any(open_hi) || any(open_lo)) ){
+      for( it in 1:5 ){
+        ll = eval_lpden(seed$opt, p_cal)[2,]
+        fin = is.finite(ll); if( !any(fin) ){ break }
+        w = exp(ll - max(ll[fin])); w[!is.finite(w)] = 0
+        sw = sum(w); if( sw <= 0 ){ break }; w = w/sw
+        grew = FALSE
+        for( j in which(open_hi | open_lo) ){
+          xs = seed$nat[j,]; rr = range(xs); wd = rr[2]-rr[1]
+          if( open_hi[j] && sum(w[xs >= rr[2]-0.1*wd]) >= 0.2 ){ kv[j] = 1.5*kv[j]; grew = TRUE }
+          if( open_lo[j] && sum(w[xs <= rr[1]+0.1*wd]) >= 0.2 ){ kv[j] = 1.5*kv[j]; grew = TRUE }
+        }
+        if( !grew ){ break }
+        seed = seed_native(kv)
       }
     }
+    smc_psamp = seed$opt
     ptm = proc.time()
     fsmc = foreach( qq = 1:nimp ) %dofuture% {
              if( nimp == 1 ){ q_cal = p_cal
              } else { q_cal = p_cal$pc_0(p_cal$est$post$opt[p_cal$imp_samp[qq], ], p_cal) }
-             SMC(N=nmcmc,M=10,nuseq_T=1,range=cbind(slb,sub),
-                 pc=q_cal)
+             SMC(N=nmcmc,M=10,nuseq_T=1,psamp=smc_psamp,pc=q_cal)
            } %seed% TRUE
     plan(sequential)
     print("Run time:")
