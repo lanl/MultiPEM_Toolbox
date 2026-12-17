@@ -972,23 +972,51 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
     fsmc = foreach( qq = 1:nimp ) %dofuture% {
              if( nimp == 1 ){ q_cal = p_cal
              } else { q_cal = p_cal$pc_0(p_cal$est$post$opt[p_cal$imp_samp[qq], ], p_cal) }
-             SMC(N=nmcmc,M=10,nuseq_T=1,psamp=smc_psamp,pc=q_cal)
+             # Per-imputation fault isolation: a single imputation's SMC failure
+             # (e.g. a transient all-zero-mass collapse under one calibration
+             # draw) must not abort the whole multiple-imputation run. Catch it so
+             # the remaining imputations still produce a posterior -- the way FME's
+             # per-imputation chains tolerate individual bad proposals (they reject
+             # and stay put rather than failing).
+             tryCatch(
+               SMC(N=nmcmc,M=10,nuseq_T=1,psamp=smc_psamp,pc=q_cal),
+               error = function(e){
+                 message(sprintf("[smc] imputation %d failed (%s); excluded.",
+                                 qq, conditionMessage(e)))
+                 NULL
+               })
            } %seed% TRUE
     plan(sequential)
+    # Drop failed imputations. Keep the analysis alive as long as at least one
+    # succeeded: a posterior assembled from the survivors is the right outcome
+    # (FME produces one), not an aborted run.
+    smc_ok = !vapply(fsmc, is.null, logical(1))
+    if( !any(smc_ok) ){
+      stop(paste("All ",nimp," SMC imputation(s) failed (each hit zero posterior ",
+                 "mass or errored); cannot assemble a posterior. The event may be ",
+                 "mis-specified for these calibration draws.",sep=""))
+    }
+    if( any(!smc_ok) ){
+      warning(sprintf("SMC: %d of %d imputation(s) failed and were excluded from the posterior.",
+                      sum(!smc_ok), nimp), call.=FALSE)
+      cat(sprintf("\n[smc] %d of %d imputation(s) failed and were excluded from the posterior.\n\n",
+                  sum(!smc_ok), nimp))
+    }
+    imp_use = which(smc_ok)
     print("Run time:")
     print(proc.time() - ptm)
     cat("\n")
     # acceptance rate
     print("ACCEPTANCE RATES:")
     cat("\n")
-    for( qq in 1:nimp ){
+    for( qq in imp_use ){
       print(paste("Imputation ",qq,": ",fsmc[[qq]]$acr,sep=""))
     }
     cat("\n")
     # extract post-burnin posterior samples
     mpi = NULL
     ipi = seq(1,nmcmc,by=nthin)
-    for (qq in 1:nimp){
+    for (qq in imp_use){
       tmpi = as.matrix(fsmc[[qq]]$sample)
       # thin posterior samples
       tmpi = tmpi[ipi,,drop=FALSE]
