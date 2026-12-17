@@ -477,19 +477,39 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
       IHess_mat = as.matrix(p_cal$IHess)
       fram = foreach( qq = 1:nimp ) %dofuture% {
                q_cal = p_cal$pc_0(p_cal$est$post$opt[p_cal$imp_samp[qq], ], p_cal)
-               MCMC(lpost_0,nburn+nmcmc,init=xi[qq,],
-                    scale = IHess_mat,
-                    acc.rate=0.234,showProgressBar=FALSE,
-                    pc=q_cal)
+               # Per-imputation fault isolation: one imputation's chain failing
+               # must not abort the whole multiple-imputation run.
+               tryCatch(
+                 MCMC(lpost_0,nburn+nmcmc,init=xi[qq,],
+                      scale = IHess_mat,
+                      acc.rate=0.234,showProgressBar=FALSE,
+                      pc=q_cal),
+                 error = function(e){
+                   message(sprintf("[ram] imputation %d failed (%s); excluded.",
+                                   qq, conditionMessage(e)))
+                   NULL
+                 })
              } %seed% TRUE
       plan(sequential)
+      ram_ok = !vapply(fram, is.null, logical(1))
+      if( !any(ram_ok) ){
+        stop(paste("All ",nimp," RAM imputation(s) failed; cannot assemble a ",
+                   "posterior.",sep=""))
+      }
+      if( any(!ram_ok) ){
+        warning(sprintf("RAM: %d of %d imputation(s) failed and were excluded from the posterior.",
+                        sum(!ram_ok), nimp), call.=FALSE)
+        cat(sprintf("\n[ram] %d of %d imputation(s) failed and were excluded from the posterior.\n\n",
+                    sum(!ram_ok), nimp))
+      }
+      imp_use = which(ram_ok)
       print("Run time:")
       print(proc.time() - ptm)
       cat("\n")
       # acceptance rate
       print("ACCEPTANCE RATES:")
       cat("\n")
-      for( qq in 1:nimp ){
+      for( qq in imp_use ){
         print(paste("Imputation ",qq,": ",
                     fram[[qq]]$acceptance.rate,sep=""))
       }
@@ -497,7 +517,7 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
       # extract post-burnin posterior samples
       mpi = NULL
       ipi = seq(1,nmcmc,by=nthin)
-      for (qq in 1:nimp){
+      for (qq in imp_use){
         tmpi = fram[[qq]]$samples
         tmpi = as.matrix(tmpi[-(1:nburn),])
         # thin posterior samples
@@ -573,23 +593,43 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
       IHess_mat = as.matrix(p_cal$IHess)
       fme = foreach( qq = 1:nimp ) %dofuture% {
               q_cal = p_cal$pc_0(p_cal$est$post$opt[p_cal$imp_samp[qq], ], p_cal)
-              modMCMC(ll_0_mod,xi[qq,],pc=q_cal,
-                      jump=IHess_mat,
-                      lower=rep(-Inf,p_cal$ntheta0),
-                      upper=rep(Inf,p_cal$ntheta0),
-                      prior=lprior_0_mod,
-                      niter=nburn+nmcmc,
-                      burninlength=nburn,updatecov=100,ntrydr=2,
-                      verbose=FALSE)
+              # Per-imputation fault isolation: one imputation's chain failing
+              # must not abort the whole multiple-imputation run.
+              tryCatch(
+                modMCMC(ll_0_mod,xi[qq,],pc=q_cal,
+                        jump=IHess_mat,
+                        lower=rep(-Inf,p_cal$ntheta0),
+                        upper=rep(Inf,p_cal$ntheta0),
+                        prior=lprior_0_mod,
+                        niter=nburn+nmcmc,
+                        burninlength=nburn,updatecov=100,ntrydr=2,
+                        verbose=FALSE),
+                error = function(e){
+                  message(sprintf("[fme] imputation %d failed (%s); excluded.",
+                                  qq, conditionMessage(e)))
+                  NULL
+                })
             } %seed% TRUE
       plan(sequential)
+      fme_ok = !vapply(fme, is.null, logical(1))
+      if( !any(fme_ok) ){
+        stop(paste("All ",nimp," FME imputation(s) failed; cannot assemble a ",
+                   "posterior.",sep=""))
+      }
+      if( any(!fme_ok) ){
+        warning(sprintf("FME: %d of %d imputation(s) failed and were excluded from the posterior.",
+                        sum(!fme_ok), nimp), call.=FALSE)
+        cat(sprintf("\n[fme] %d of %d imputation(s) failed and were excluded from the posterior.\n\n",
+                    sum(!fme_ok), nimp))
+      }
+      imp_use = which(fme_ok)
       print("Run time:")
       print(proc.time() - ptm)
       cat("\n")
       # acceptance rate
       print("ACCEPTANCE RATES:")
       cat("\n")
-      for( qq in 1:nimp ){
+      for( qq in imp_use ){
         print(paste("Imputation ",qq,": ",fme[[qq]]$naccepted/
                     (nburn+nmcmc),sep=""))
       }
@@ -597,7 +637,7 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
       # extract post-burnin posterior samples
       mpi = NULL
       ipi = seq(1,nmcmc,by=nthin)
-      for (qq in 1:nimp){
+      for (qq in imp_use){
         tmpi = as.matrix(fme[[qq]]$pars)
         # thin posterior samples
         tmpi = tmpi[ipi,,drop=FALSE]
@@ -786,16 +826,36 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
                q_cal$NUTS = NUTS
                # q_cal inherits llg_0/lpg_0 from p_cal via pc_0(); nuts_imp
                # uses the fused single-callback path when they are present.
-               nuts_imp(xi[qq,],q_cal)
+               # Per-imputation fault isolation: one imputation's sampler failing
+               # must not abort the whole multiple-imputation run.
+               tryCatch(
+                 nuts_imp(xi[qq,],q_cal),
+                 error = function(e){
+                   message(sprintf("[nuts] imputation %d failed (%s); excluded.",
+                                   qq, conditionMessage(e)))
+                   NULL
+                 })
              } %seed% TRUE
       plan(sequential)
+      ham_ok = !vapply(fham, is.null, logical(1))
+      if( !any(ham_ok) ){
+        stop(paste("All ",nimp," NUTS imputation(s) failed; cannot assemble a ",
+                   "posterior.",sep=""))
+      }
+      if( any(!ham_ok) ){
+        warning(sprintf("NUTS: %d of %d imputation(s) failed and were excluded from the posterior.",
+                        sum(!ham_ok), nimp), call.=FALSE)
+        cat(sprintf("\n[nuts] %d of %d imputation(s) failed and were excluded from the posterior.\n\n",
+                    sum(!ham_ok), nimp))
+      }
+      imp_use = which(ham_ok)
       print("Run time:")
       print(proc.time() - ptm)
       cat("\n")
       # acceptance rate
       print("ACCEPTANCE RATES:")
       cat("\n")
-      for( qq in 1:nimp ){
+      for( qq in imp_use ){
         print(paste("Imputation ",qq,": ",fham[[qq]]$mean_accept,
                     sep=""))
       }
@@ -808,7 +868,7 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
       print("DIVERGENCES:")
       cat("\n")
       ndiv_tot = 0; npost_tot = 0; nmaxtd_tot = 0
-      for( qq in 1:nimp ){
+      for( qq in imp_use ){
         dg = fham[[qq]]$diagnostics
         dg = dg[!dg$warmup,]
         npost = nrow(dg)
@@ -844,7 +904,7 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
       # extract post-burnin posterior samples
       mpi = NULL
       ipi = seq(1,nmcmc,by=nthin)
-      for (qq in 1:nimp){
+      for (qq in imp_use){
         tmpi = as.matrix(fham[[qq]]$theta)
         # thin posterior samples
         tmpi = tmpi[ipi,,drop=FALSE]
@@ -884,28 +944,14 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
     # that pile-up. Widths for unbounded / half-bounded OPEN directions come from
     # the POSTERIOR proposal covariance (inverse Hessian of the log-posterior at
     # the MAP, prior-regularized) -- not the near-singular likelihood-only event
-    # MLE covariance, which is what made the old opt box enormous. Optional
-    # lb_smc/ub_smc clamp the seed on the NATIVE scale.
+    # MLE covariance. Optional lb_smc/ub_smc clamp the seed on the NATIVE scale.
     #
-    # Posterior proposal SDs (opt scale) from the MAP Hessian. map$par is the
-    # converged MAP from the optimization loop above; re-optimize from there with
-    # hessian=TRUE (converges immediately, requires no t_cal).
+    # The pool is built PER IMPUTATION (below, inside the foreach) from that
+    # imputation's OWN conditioned model q_cal -- its MAP and Hessian -- not once
+    # from the base p_cal: a pool mis-placed for a shifted q_cal is what collapsed
+    # the particles to zero mass. The bound structure and clamps are
+    # q_cal-independent, so compute them once here.
     ksd = 8
-    smap = optim(map$par, fn=lpost_0, pc=p_cal, method="BFGS",
-                 control=list(fnscale=-1,maxit=1000), hessian=TRUE)
-    invH = tryCatch(solve(-smap$hessian), error=function(e) NULL)
-    if( is.null(invH) || any(!is.finite(diag(invH))) || any(diag(invH) <= 0) ){
-      # Posterior Hessian unusable: fall back to the event MLE covariance for the
-      # unbounded / half-bounded widths (bounded parameters do not use it).
-      II_smc = p_cal$est$mle_0$uq$II_nev_it
-      if( is.null(II_smc) ){ II_smc = p_cal$est$mle_0$uq$II_nev_0_it }
-      if( is.null(II_smc) ){
-        stop(paste("SMC seeding requires a usable new-event posterior Hessian ",
-                   "or MLE covariance (II_nev_it / II_nev_0_it).",sep=""))
-      }
-      sdp = sqrt(diag(II_smc))
-    } else { sdp = sqrt(diag(invH)) }
-    ctr = map$par
     ith = p_cal$itheta0_bounds; tb = p_cal$theta0_bounds
     is_low = (1:p_cal$ntheta0) %in% ith[[1]]   # lower-bounded (open above)
     is_up  = (1:p_cal$ntheta0) %in% ith[[2]]   # upper-bounded (open below)
@@ -914,77 +960,97 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
     # optional native-scale seed clamps (NULL -> no clamp)
     clb = if( is.null(lb_smc) ){ rep(-Inf,p_cal$ntheta0) } else { lb_smc }
     cub = if( is.null(ub_smc) ){ rep( Inf,p_cal$ntheta0) } else { ub_smc }
-    # Seed builder: native-scale uniform draws per component with coverage kv (in
-    # SDs) on the open directions, mapped to the optimization scale. Returns the
-    # opt-scale pool and the native draws (for the widen check).
-    seed_native = function(kv){
-      cnat = p_cal$transform(ctr, p_cal)
-      nhi  = p_cal$transform(ctr + kv*sdp, p_cal)
-      nlo  = p_cal$transform(ctr - kv*sdp, p_cal)
-      nat = matrix(0, p_cal$ntheta0, nmcmc)
-      for( j in 1:p_cal$ntheta0 ){
-        if( is_bth[j] ){               # both-bounded: native support (clamped)
-          lo = max(tb[j,1], clb[j]); hi = min(tb[j,2], cub[j])
-        } else if( is_low[j] ){        # lower-bounded: [bound, open above]
-          lo = max(tb[j,1], clb[j])
-          hi = if( is.finite(cub[j]) ){ cub[j] } else { nhi[j] }
-        } else if( is_up[j] ){         # upper-bounded: [open below, bound]
-          hi = min(tb[j,2], cub[j])
-          lo = if( is.finite(clb[j]) ){ clb[j] } else { nlo[j] }
-        } else {                       # unbounded: native == optimization scale
-          lo = if( is.finite(clb[j]) ){ clb[j] } else { ctr[j]-kv[j]*sdp[j] }
-          hi = if( is.finite(cub[j]) ){ cub[j] } else { ctr[j]+kv[j]*sdp[j] }
-        }
-        if( !is.finite(lo) || !is.finite(hi) || hi <= lo ){ lo = cnat[j]-1; hi = cnat[j]+1 }
-        m = 1.e-3*(hi-lo); nat[j,] = runif(nmcmc, lo+m, hi-m)
-      }
-      list(opt = apply(nat, 2, function(col) p_cal$inv_transform(col, p_cal)),
-           nat = nat)
-    }
-    # Trap-safe post-seed widen: grow coverage ONLY on unbounded / half-bounded
-    # OPEN directions that are not user-clamped, when the likelihood-weighted mass
-    # hugs the seed's open edge (seed too narrow for a heavy tail / distant mode).
-    # Both-bounded parameters (and the bounded side of half-bounded ones) are
-    # never widened -- their seed already spans the full native support -- so the
-    # optimization-scale boundary pile-up cannot recur.
-    kv = rep(ksd, p_cal$ntheta0)
     open_hi = (is_unb | is_low) & !is.finite(cub)   # open above, un-clamped
     open_lo = (is_unb | is_up)  & !is.finite(clb)   # open below, un-clamped
-    seed = seed_native(kv)
-    if( smc_widen && (any(open_hi) || any(open_lo)) ){
-      for( it in 1:5 ){
-        ll = eval_lpden(seed$opt, p_cal)[2,]
-        fin = is.finite(ll); if( !any(fin) ){ break }
-        w = exp(ll - max(ll[fin])); w[!is.finite(w)] = 0
-        sw = sum(w); if( sw <= 0 ){ break }; w = w/sw
-        grew = FALSE
-        for( j in which(open_hi | open_lo) ){
-          xs = seed$nat[j,]; rr = range(xs); wd = rr[2]-rr[1]
-          if( open_hi[j] && sum(w[xs >= rr[2]-0.1*wd]) >= 0.2 ){ kv[j] = 1.5*kv[j]; grew = TRUE }
-          if( open_lo[j] && sum(w[xs <= rr[1]+0.1*wd]) >= 0.2 ){ kv[j] = 1.5*kv[j]; grew = TRUE }
+    # Last-resort width fallback (base event MLE covariance) used only if a
+    # per-imputation posterior Hessian is not positive definite.
+    II_base = p_cal$est$mle_0$uq$II_nev_it
+    if( is.null(II_base) ){ II_base = p_cal$est$mle_0$uq$II_nev_0_it }
+    # Build the native-scale particle pool for one conditioned model q_cal: its MAP
+    # (started from the base map$par, which is close -> converges fast; no
+    # multistart) and the inverse posterior Hessian there set the per-component
+    # seed centre/widths.
+    build_smc_seed = function(q_cal){
+      smap = optim(map$par, fn=lpost_0, gr=if(igrad){glpost_0}else{NULL}, pc=q_cal,
+                   method="BFGS", control=list(fnscale=-1,maxit=1000), hessian=TRUE)
+      invH = tryCatch(solve(-smap$hessian), error=function(e) NULL)
+      if( is.null(invH) || any(!is.finite(diag(invH))) || any(diag(invH) <= 0) ){
+        if( is.null(II_base) ){
+          stop(paste("SMC seeding requires a usable new-event posterior Hessian ",
+                     "or MLE covariance (II_nev_it / II_nev_0_it).",sep=""))
         }
-        if( !grew ){ break }
-        seed = seed_native(kv)
+        sdp = sqrt(diag(II_base))
+      } else { sdp = sqrt(diag(invH)) }
+      ctr = smap$par
+      # native-scale uniform draws per component with coverage kv (in SDs) on the
+      # open directions, mapped to the optimization scale; returns the opt-scale
+      # pool and the native draws (for the widen check).
+      seed_native = function(kv){
+        cnat = p_cal$transform(ctr, p_cal)
+        nhi  = p_cal$transform(ctr + kv*sdp, p_cal)
+        nlo  = p_cal$transform(ctr - kv*sdp, p_cal)
+        nat = matrix(0, p_cal$ntheta0, nmcmc)
+        for( j in 1:p_cal$ntheta0 ){
+          if( is_bth[j] ){               # both-bounded: native support (clamped)
+            lo = max(tb[j,1], clb[j]); hi = min(tb[j,2], cub[j])
+          } else if( is_low[j] ){        # lower-bounded: [bound, open above]
+            lo = max(tb[j,1], clb[j])
+            hi = if( is.finite(cub[j]) ){ cub[j] } else { nhi[j] }
+          } else if( is_up[j] ){         # upper-bounded: [open below, bound]
+            hi = min(tb[j,2], cub[j])
+            lo = if( is.finite(clb[j]) ){ clb[j] } else { nlo[j] }
+          } else {                       # unbounded: native == optimization scale
+            lo = if( is.finite(clb[j]) ){ clb[j] } else { ctr[j]-kv[j]*sdp[j] }
+            hi = if( is.finite(cub[j]) ){ cub[j] } else { ctr[j]+kv[j]*sdp[j] }
+          }
+          if( !is.finite(lo) || !is.finite(hi) || hi <= lo ){ lo = cnat[j]-1; hi = cnat[j]+1 }
+          m = 1.e-3*(hi-lo); nat[j,] = runif(nmcmc, lo+m, hi-m)
+        }
+        list(opt = apply(nat, 2, function(col) p_cal$inv_transform(col, p_cal)),
+             nat = nat)
       }
+      # Trap-safe post-seed widen: grow coverage ONLY on unbounded / half-bounded
+      # OPEN directions that are not user-clamped, when the likelihood-weighted
+      # mass hugs the seed's open edge. Both-bounded parameters are never widened,
+      # so the optimization-scale boundary pile-up cannot recur.
+      kv = rep(ksd, p_cal$ntheta0)
+      seed = seed_native(kv)
+      if( smc_widen && (any(open_hi) || any(open_lo)) ){
+        for( it in 1:5 ){
+          ll = eval_lpden(seed$opt, q_cal)[2,]
+          fin = is.finite(ll); if( !any(fin) ){ break }
+          w = exp(ll - max(ll[fin])); w[!is.finite(w)] = 0
+          sw = sum(w); if( sw <= 0 ){ break }; w = w/sw
+          grew = FALSE
+          for( j in which(open_hi | open_lo) ){
+            xs = seed$nat[j,]; rr = range(xs); wd = rr[2]-rr[1]
+            if( open_hi[j] && sum(w[xs >= rr[2]-0.1*wd]) >= 0.2 ){ kv[j] = 1.5*kv[j]; grew = TRUE }
+            if( open_lo[j] && sum(w[xs <= rr[1]+0.1*wd]) >= 0.2 ){ kv[j] = 1.5*kv[j]; grew = TRUE }
+          }
+          if( !grew ){ break }
+          seed = seed_native(kv)
+        }
+      }
+      seed$opt
     }
-    smc_psamp = seed$opt
     ptm = proc.time()
     fsmc = foreach( qq = 1:nimp ) %dofuture% {
              if( nimp == 1 ){ q_cal = p_cal
              } else { q_cal = p_cal$pc_0(p_cal$est$post$opt[p_cal$imp_samp[qq], ], p_cal) }
              # Per-imputation fault isolation: a single imputation's SMC failure
-             # (e.g. a transient all-zero-mass collapse under one calibration
-             # draw) must not abort the whole multiple-imputation run. Catch it so
-             # the remaining imputations still produce a posterior -- the way FME's
+             # (seed / zero-mass collapse under one calibration draw, or any error)
+             # must not abort the whole multiple-imputation run. Catch it so the
+             # remaining imputations still produce a posterior -- the way FME's
              # per-imputation chains tolerate individual bad proposals (they reject
              # and stay put rather than failing).
-             tryCatch(
-               SMC(N=nmcmc,M=10,nuseq_T=1,psamp=smc_psamp,pc=q_cal),
-               error = function(e){
-                 message(sprintf("[smc] imputation %d failed (%s); excluded.",
-                                 qq, conditionMessage(e)))
-                 NULL
-               })
+             tryCatch({
+               smc_psamp = build_smc_seed(q_cal)
+               SMC(N=nmcmc,M=10,nuseq_T=1,psamp=smc_psamp,pc=q_cal)
+             }, error = function(e){
+                  message(sprintf("[smc] imputation %d failed (%s); excluded.",
+                                  qq, conditionMessage(e)))
+                  NULL
+                })
            } %seed% TRUE
     plan(sequential)
     # Drop failed imputations. Keep the analysis alive as long as at least one
@@ -1052,7 +1118,7 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
         # one single-chain-per-imputation object; report split diag per imputation
         src = if( imcmc == "RAM" ) fram else if( imcmc == "FME" ) fme else fham
         cat("\nMCMC CONVERGENCE (within-chain split-R-hat / ESS, per imputation)\n")
-        for( qq in 1:nimp ){
+        for( qq in imp_use ){
           ch = tryCatch(as.matrix(src[[qq]]$samples), error=function(e) NULL)
           if( is.null(ch) ) ch = tryCatch(as.matrix(src[[qq]]$pars), error=function(e) NULL)
           if( is.null(ch) ) ch = tryCatch(as.matrix(src[[qq]]$theta), error=function(e) NULL)
