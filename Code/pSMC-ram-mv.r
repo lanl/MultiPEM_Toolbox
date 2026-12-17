@@ -273,6 +273,7 @@ move_block = function(B, D, M, gammas, nu_t, alphat, pc) {
   nb = ncol(B)
   dd = D * D
   acc = 0
+  nskip = 0
   for (c in seq_len(nb)) {
     x      = B[, c]
     params = x[1:D]
@@ -314,15 +315,24 @@ move_block = function(B, D, M, gammas, nu_t, alphat, pc) {
       }
       dif  = alpha - alphat
       fact = sqrt(g * abs(dif))
-      if (dif >= 0) Lsigma = ramcmc::chol_update(Lsigma, fact * Zn)
-      else          Lsigma = ramcmc::chol_downdate(Lsigma, fact * Zn)
+      # Adapt the RAM proposal factor by a rank-1 Cholesky update (dif >= 0) or
+      # downdate (dif < 0). A downdate can fail ("resulting matrix is not
+      # positive definite") when the step is large relative to the current
+      # factor -- an ADAPTATION failure, not a problem with the move just
+      # accepted/rejected. Skip the update (keep the current factor) and continue
+      # rather than letting the exception abort the entire run.
+      Lnew = tryCatch(
+               if (dif >= 0) { ramcmc::chol_update(Lsigma, fact * Zn) }
+               else          { ramcmc::chol_downdate(Lsigma, fact * Zn) },
+               error = function(e) NULL)
+      if (!is.null(Lnew)) { Lsigma = Lnew } else { nskip = nskip + 1 }
     }
     B[1:D, c]                    = params
     B[D + 1, c]                  = lp
     B[D + 2, c]                  = ll
     B[(D + 3):(dd + D + 2), c]   = as.vector(Lsigma)
   }
-  list(mat = B, acc = acc)
+  list(mat = B, acc = acc, nskip = nskip)
 }
 
 # ---- range diagnostics -------------------------------------------------
@@ -650,6 +660,7 @@ SMC = function(N = 1000, M = 10, nuseq_T = 1, range = NULL, psamp = NULL,
   curlp = lpden                  # 2 x N current (logprior, loglik)
   curW  = rep(1 / N, N)          # current normalised weights (uniform)
   nu_prev = 0
+  skip_total = 0                 # RAM factor updates skipped (non-PD downdate)
   acr = numeric(0)               # per-step mean acceptance rate
 
   # RAM step-size schedule depends only on the sweep index
@@ -707,6 +718,7 @@ SMC = function(N = 1000, M = 10, nuseq_T = 1, range = NULL, psamp = NULL,
     for (j in seq_along(chunks)) {
       Xnew[, chunks[[j]]] = res[[j]]$mat
       tot_acc = tot_acc + res[[j]]$acc
+      skip_total = skip_total + res[[j]]$nskip
     }
 
     cur   = Xnew[1:D, , drop = FALSE]
@@ -717,5 +729,9 @@ SMC = function(N = 1000, M = 10, nuseq_T = 1, range = NULL, psamp = NULL,
     if (nu_t >= nuseq_T) break
   }
 
-  list(sample = t(cur), acr = acr)
+  if (skip_total > 0)
+    message(sprintf(
+      "[smc] skipped %d non-positive-definite RAM proposal-covariance update(s) (kept the previous factor; sampling unaffected).",
+      skip_total))
+  list(sample = t(cur), acr = acr, nskip = skip_total)
 }
