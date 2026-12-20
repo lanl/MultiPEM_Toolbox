@@ -120,8 +120,11 @@ require(iterators)   # kept for interface compatibility; not required below
 
 # ---- tuning constants -------------------------------------------------
 
-# effective sample size reduction factor (target ESS = fEss * N per step)
-fEss = 0.95
+# The adaptive-tempering target ESS fraction is the SMC() `ess_target` argument
+# (default 0.5 = the standard ESS = N/2 criterion per step), not a fixed constant.
+# Smaller values take larger, fewer tempering steps (faster, with more per-step
+# weight degeneracy to be recovered by the M rejuvenation sweeps); larger values
+# are gentler and slower.
 
 # adaptive MCMC (RAM, Vihola 2012) parameters
 gamma0 = 2/3
@@ -617,9 +620,14 @@ refine_range = function(N, range, pc, max_iter = 25, tol = 0.05,
 #     margin for pathological models; raising it far higher (50/100) buys
 #     no convergence and only prolongs genuinely divergent cases.
 SMC = function(N = 1000, M = 10, nuseq_T = 1, range = NULL, psamp = NULL,
-               pc = p_cal, range_control = c("adapt", "warn", "off"),
+               pc = p_cal, ess_target = 0.5,
+               range_control = c("adapt", "warn", "off"),
                range_max_iter = 25, range_tol = 0.05) {
   range_control = match.arg(range_control)
+  # adaptive-tempering target: each step reduces the ESS to ess_target * N
+  if (!is.numeric(ess_target) || length(ess_target) != 1 ||
+      !is.finite(ess_target) || ess_target <= 0 || ess_target >= 1)
+    stop("ess_target must be a single number in (0, 1).")
 
   # -- setup / validation
   if (!is.null(range)) {
@@ -678,12 +686,12 @@ SMC = function(N = 1000, M = 10, nuseq_T = 1, range = NULL, psamp = NULL,
            "evaluated. Cannot continue.")
 
     # -- adaptively choose the next tempering level
-    if (adapt_seq(nuseq_T, nu_prev, ll, curW, N, fEss) > 0) {
+    if (adapt_seq(nuseq_T, nu_prev, ll, curW, N, ess_target) > 0) {
       nu_t = nuseq_T
     } else {
       nu_t = uniroot(adapt_seq, interval = c(nu_prev, nuseq_T),
                      nu0 = nu_prev, ll = ll, Wt0 = curW,
-                     N = N, r_ess = fEss)$root
+                     N = N, r_ess = ess_target)$root
     }
 
     # -- reweight and resample

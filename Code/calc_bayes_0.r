@@ -25,7 +25,7 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
                         igrck_pr=TRUE,igrck_po=TRUE,bfgs=TRUE,
                         itpr=FALSE,fpr_t=NULL,fgpr_t=NULL,imcmc="FME",
                         pl="multicore",ncor_smc=NULL,lb_smc=NULL,
-                        ub_smc=NULL,smc_widen=TRUE,t_cal=NULL,nuts_metric="dense",
+                        ub_smc=NULL,smc_widen=TRUE,smc_ess=0.5,t_cal=NULL,nuts_metric="dense",
                         nuts_warmstart="auto")
 {
   #
@@ -66,6 +66,10 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
   #     unbounded / half-bounded OPEN directions when the posterior extends past
   #     the default coverage (bounded directions are never widened, so the
   #     optimization-scale boundary pile-up cannot recur)
+  # smc_ess: SMC adaptive-tempering target ESS fraction (default 0.5 = the
+  #     standard ESS = N/2 per step). Smaller values take larger, fewer tempering
+  #     steps (faster, with more per-step weight degeneracy recovered by the
+  #     rejuvenation sweeps); larger values are gentler and slower
   # t_cal: object used if bounds supplied to MLE optimization
   # nuts_metric: NUTS mass-matrix type, "dense" (Stan dense_e, default) or
   #     "diag" (Stan diag_e). Dense adapts a full covariance metric that
@@ -1045,7 +1049,7 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
              # and stay put rather than failing).
              tryCatch({
                smc_psamp = build_smc_seed(q_cal)
-               SMC(N=nmcmc,M=10,nuseq_T=1,psamp=smc_psamp,pc=q_cal)
+               SMC(N=nmcmc,M=10,nuseq_T=1,psamp=smc_psamp,pc=q_cal,ess_target=smc_ess)
              }, error = function(e){
                   message(sprintf("[smc] imputation %d failed (%s); excluded.",
                                   qq, conditionMessage(e)))
