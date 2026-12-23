@@ -11,7 +11,9 @@
 #     components;
 #   - the theta0 bound-transform Jacobian diagonal (the `dx_b` block) re-inlined
 #     in glog_likelihood_{0,cal}.r, glog_prior{,_0}.r, info_likelihood_0.r, and
-#     observed_information_0.r (twice).
+#     observed_information_0.r (twice);
+#   - the generalized inverse used by info_likelihood_{cal,0}.r to eliminate
+#     nuisance parameters whose information matrix is numerically singular.
 #
 # Every such consumer calls these instead of re-deriving the math, so value and
 # downstream derivative/reporting can never silently drift. The VALUE is bit-for-
@@ -20,8 +22,8 @@
 # the sparse-Matrix likelihood callers and the base-matrix reporting caller share
 # one definition.
 #
-# Matrix inversion (IOmega = chol2inv(chol(Sigma))) is intentionally NOT done
-# here -- it stays with the callers; only the duplicated Sigma CONSTRUCTION is
+# Inversion of the error covariance (IOmega = chol2inv(chol(Sigma))) is
+# intentionally NOT done here -- it stays with the callers; only the duplicated Sigma CONSTRUCTION is
 # centralized.
 #
 # © 2023. Triad National Security, LLC. All rights reserved.
@@ -117,6 +119,44 @@ theta0_bound_jacobian <- function(x, pc, bounds = pc$itheta0_bounds) {
     dx_b[ith0[[3]]] <- pc$dnotExp(x[ith0[[3]]]) * pc$theta0_range / (1 + tau)^2
   }
   dx_b
+}
+
+#' Generalized inverse of a NUISANCE-parameter information matrix `A`, used in
+#' place of chol2inv(chol(A)) when the Cholesky factorization fails. Eliminating
+#' nuisance parameters from an information matrix requires B' A^- B, where B is
+#' their cross-information with the parameters of interest. A direction in which
+#' the data carry no information about the nuisance parameters (A v = 0) also has
+#' B' v = 0, because the joint information matrix is positive semi-definite, so it
+#' contributes nothing and is excluded. Every other direction is inverted without
+#' modification. (Raising the null eigenvalues to a small positive value instead,
+#' as Matrix::nearPD does, also alters weakly determined directions that DO
+#' contribute, and corrupts the result.)
+#'
+#' `A` is first scaled to unit diagonal so that the null-direction test does not
+#' depend on the units of the parameters.
+#'
+#' NOT for parameters of interest: there a null direction means infinite variance,
+#' which excluding it would report as zero.
+#' @param A symmetric information matrix (base or Matrix).
+#' @param tol relative eigenvalue threshold (after scaling) for a null direction.
+#' @return list(inv = generalized inverse (Matrix), nnull = directions excluded).
+nuisance_ginv <- function(A, tol = 1e-12) {
+  A <- as.matrix(A)
+  A <- (A + t(A)) / 2
+  s <- sqrt(pmax(diag(A), 0))
+  ok <- s > 0
+  G <- matrix(0, nrow(A), ncol(A))
+  nkeep <- 0
+  if (any(ok)) {
+    s <- s[ok]
+    ev <- eigen(A[ok, ok, drop = FALSE] / tcrossprod(s), symmetric = TRUE)
+    keep <- ev$values > tol * max(ev$values)
+    nkeep <- sum(keep)
+    U <- ev$vectors[, keep, drop = FALSE] / s
+    G[ok, ok] <- U %*% (t(U) / ev$values[keep])
+  }
+  list(inv = forceSymmetric(Matrix(G, sparse = FALSE, doDiag = FALSE)),
+       nnull = nrow(A) - nkeep)
 }
 
 # ---- coefficient-transform spec (Option A) ------------------------------------

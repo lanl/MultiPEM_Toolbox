@@ -162,8 +162,34 @@ local({
     stop("Transformed event covariance propagation is incorrect",
          call. = FALSE)
   }
+  # Elimination of nuisance parameters with a singular information matrix. The
+  # third and fourth nuisance columns are collinear (one null direction) and the
+  # scales span many orders of magnitude; the exact answer is obtained by dropping
+  # the redundant column.
+  set.seed(1)
+  J_n <- matrix(rnorm(40L * 4L), 40L) %*% diag(c(1e3, 1, 1e-3, 1))
+  J_n[, 4L] <- 7 * J_n[, 3L]
+  J_0 <- cbind(J_n[, 1L] / 1e3 + rnorm(40L), J_n[, 3L] * 1e3 + rnorm(40L))
+  schur <- function(inverse, J) {
+    B <- crossprod(J, J_0)
+    crossprod(J_0) - t(B) %*% as.matrix(inverse) %*% B
+  }
+  J_r <- J_n[, 1:3]
+  schur_expected <- schur(solve(crossprod(J_r), tol = 0), J_r)
+  eliminated <- nuisance_ginv(crossprod(J_n))
+  if (eliminated$nnull != 1L ||
+      max(abs(schur(eliminated$inv, J_n) / schur_expected - 1)) > 1e-7) {
+    stop("Singular nuisance information was not eliminated correctly",
+         call. = FALSE)
+  }
+  regular <- nuisance_ginv(crossprod(J_r))
+  if (regular$nnull != 0L ||
+      max(abs(schur(regular$inv, J_r) / schur_expected - 1)) > 1e-7) {
+    stop("Generalized inverse of a nonsingular matrix is incorrect",
+         call. = FALSE)
+  }
   message(paste(
-    "Calibration, event, bounded, and transformed observed-information",
-    "assertions passed"
+    "Calibration, event, bounded, transformed, and singular-nuisance",
+    "information assertions passed"
   ))
 })

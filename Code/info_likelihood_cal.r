@@ -640,13 +640,14 @@ info_ll_cal = function(opt, pc)
     S_bb = bdiag(I_bb[!sapply(I_bb,is.null)])
     S_bb = forceSymmetric(S_bb)
     Catch = pc$tryCatch.W.E(chol(S_bb))
-    if( is(Catch$value,"Matrix") ){ C_bb = Catch$value
+    if( is(Catch$value,"Matrix") ){ IS_bb = chol2inv(Catch$value)
     } else {
       cat("I(beta) is not positive definite.\n")
-      S_bb = nearPD(S_bb)$mat
-      C_bb = chol(S_bb)
+      gi = nuisance_ginv(S_bb)
+      cat(paste("  ",gi$nnull," null direction(s) excluded from ",
+                "its inverse.\n",sep=""))
+      IS_bb = gi$inv
     }
-    IS_bb = chol2inv(C_bb)
     S_bc = do.call(rbind,I_bc)
     T_cb = t(S_bc) %*% IS_bb
     S_pp = S_pp - T_cb %*% S_bc
@@ -659,17 +660,18 @@ info_ll_cal = function(opt, pc)
   if( exists("eiv",where=pc,inherits=FALSE) && pc$eiv ){
     S_ww = forceSymmetric(S_ww)
     Catch = pc$tryCatch.W.E(chol(S_ww))
-    if( is(Catch$value,"Matrix") ){ C_ww = Catch$value
+    if( is(Catch$value,"Matrix") ){ IS_ww = chol2inv(Catch$value)
     } else {
       if( pc$pbeta > 0 || pc$ptbeta > 0 ){
         cat("Adjusted I(eiv) is not positive definite.\n")
       } else {
         cat("I(eiv) is not positive definite.\n")
       }
-      S_ww = nearPD(S_ww)$mat
-      C_ww = chol(S_ww)
+      gi = nuisance_ginv(S_ww)
+      cat(paste("  ",gi$nnull," null direction(s) excluded from ",
+                "its inverse.\n",sep=""))
+      IS_ww = gi$inv
     }
-    IS_ww = chol2inv(C_ww)
     S_pp = S_pp - S_cw %*% IS_ww %*% t(S_cw)
   }
   if( pc$pbeta > 0 || pc$ptbeta > 0 ||
