@@ -1018,7 +1018,9 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
           if( !is.finite(lo) || !is.finite(hi) || hi <= lo ){ lo = cnat[j]-1; hi = cnat[j]+1 }
           m = 1.e-3*(hi-lo); nat[j,] = runif(nmcmc, lo+m, hi-m)
         }
-        list(opt = apply(nat, 2, function(col) p_cal$inv_transform(col, p_cal)),
+        # matrix(): apply() returns a plain vector when there is one parameter
+        list(opt = matrix(apply(nat, 2, function(col) p_cal$inv_transform(col, p_cal)),
+                          nrow = p_cal$ntheta0),
              nat = nat)
       }
       # Trap-safe post-seed widen: grow coverage ONLY on unbounded / half-bounded
