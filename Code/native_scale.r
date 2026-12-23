@@ -12,8 +12,10 @@
 #   - the theta0 bound-transform Jacobian diagonal (the `dx_b` block) re-inlined
 #     in glog_likelihood_{0,cal}.r, glog_prior{,_0}.r, info_likelihood_0.r, and
 #     observed_information_0.r (twice);
-#   - the generalized inverse used by info_likelihood_{cal,0}.r to eliminate
-#     nuisance parameters whose information matrix is numerically singular.
+#   - the treatment of numerically singular information matrices used by
+#     info_likelihood_{cal,0}.r: a generalized inverse to eliminate nuisance
+#     parameters (nuisance_ginv), and a covariance with undefined entries for
+#     parameters of interest (interest_cov).
 #
 # Every such consumer calls these instead of re-deriving the math, so value and
 # downstream derivative/reporting can never silently drift. The VALUE is bit-for-
@@ -122,8 +124,8 @@ theta0_bound_jacobian <- function(x, pc, bounds = pc$itheta0_bounds) {
 }
 
 #' Generalized inverse of a NUISANCE-parameter information matrix `A`, used in
-#' place of chol2inv(chol(A)) when the Cholesky factorization fails. Eliminating
-#' nuisance parameters from an information matrix requires B' A^- B, where B is
+#' place of chol2inv(chol(A)) when the Cholesky factorization fails or `A` is
+#' numerically singular (singular_info). Eliminating nuisance parameters from an information matrix requires B' A^- B, where B is
 #' their cross-information with the parameters of interest. A direction in which
 #' the data carry no information about the nuisance parameters (A v = 0) also has
 #' B' v = 0, because the joint information matrix is positive semi-definite, so it
@@ -136,7 +138,7 @@ theta0_bound_jacobian <- function(x, pc, bounds = pc$itheta0_bounds) {
 #' depend on the units of the parameters.
 #'
 #' NOT for parameters of interest: there a null direction means infinite variance,
-#' which excluding it would report as zero.
+#' which excluding it would report as zero. Use interest_cov for those.
 #' @param A symmetric information matrix (base or Matrix).
 #' @param tol relative eigenvalue threshold (after scaling) for a null direction.
 #' @return list(inv = generalized inverse (Matrix), nnull = directions excluded).
@@ -157,6 +159,67 @@ nuisance_ginv <- function(A, tol = 1e-12) {
   }
   list(inv = forceSymmetric(Matrix(G, sparse = FALSE, doDiag = FALSE)),
        nnull = nrow(A) - nkeep)
+}
+
+#' Is the information matrix `A` numerically singular? Tested after scaling to unit
+#' diagonal, so a parameter that is merely imprecise (a small diagonal entry) does
+#' not count. Rounding error can let chol() succeed on a singular matrix, in which
+#' case its inverse is arbitrary: "variances" taken from it are meaningless, and
+#' using it to eliminate nuisance parameters corrupts the remaining information.
+#' @param A symmetric information matrix (base or Matrix).
+#' @param tol relative eigenvalue threshold.
+singular_info <- function(A, tol = 1e-12) {
+  A <- as.matrix(A)
+  s <- sqrt(pmax(diag(A), 0))
+  if (!all(is.finite(A)) || any(s == 0)) return(TRUE)
+  ev <- eigen(A / tcrossprod(s), symmetric = TRUE, only.values = TRUE)$values
+  min(ev) <= tol * max(ev)
+}
+
+#' Covariance matrix of the parameters OF INTEREST from their information matrix
+#' `A`, used in place of chol2inv(chol(A)) when the Cholesky factorization fails or
+#' `A` is numerically singular (singular_info).
+#' The data do not determine a parameter that contributes to a null direction of
+#' `A`: its variance is infinite, and its row and column are returned as NA (the
+#' summaries then print "SE undefined"). A parameter that does not contribute to
+#' any null direction keeps its finite variance.
+#' @param A symmetric information matrix (base or Matrix).
+#' @param tol relative eigenvalue threshold (after scaling to unit diagonal) for a
+#'   null direction; also the squared loading above which a parameter contributes.
+#' @return covariance (Matrix) with NA for undetermined parameters, or NULL if `A`
+#'   has non-finite entries.
+interest_cov <- function(A, tol = 1e-12) {
+  A <- as.matrix(A)
+  if (!all(is.finite(A))) return(NULL)
+  A <- (A + t(A)) / 2
+  s <- sqrt(pmax(diag(A), 0))
+  ok <- which(s > 0)
+  V <- matrix(NA_real_, nrow(A), ncol(A))
+  if (length(ok) > 0) {
+    s <- s[ok]
+    ev <- eigen(A[ok, ok, drop = FALSE] / tcrossprod(s), symmetric = TRUE)
+    keep <- ev$values > tol * max(ev$values)
+    U <- ev$vectors[, keep, drop = FALSE] / s
+    W <- U %*% (t(U) / ev$values[keep])
+    undet <- rowSums(ev$vectors[, !keep, drop = FALSE]^2) > tol
+    W[undet, ] <- NA_real_
+    W[, undet] <- NA_real_
+    V[ok, ok] <- W
+  }
+  forceSymmetric(Matrix(V, sparse = FALSE, doDiag = FALSE))
+}
+
+#' Apply the theta0 bound transform to confidence limits, leaving undefined (NA)
+#' limits undefined. pc$transform is elementwise but does not accept NA when more
+#' than one parameter shares a bound type.
+#' @param x theta0 limits on the unbounded scale; may contain NA.
+#' @param pc environment supplying transform and its bound settings.
+transform_limits <- function(x, pc) {
+  na <- is.na(x)
+  x[na] <- 0
+  x <- pc$transform(x, pc = pc)
+  x[na] <- NA_real_
+  x
 }
 
 # ---- coefficient-transform spec (Option A) ------------------------------------

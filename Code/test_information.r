@@ -188,6 +188,118 @@ local({
     stop("Generalized inverse of a nonsingular matrix is incorrect",
          call. = FALSE)
   }
+  # Covariance of parameters of interest: undetermined parameters are undefined
+  # (NA) and the others keep their exact variance.
+  A_i <- matrix(c(4, 1, 0, 1, 2, 0, 0, 0, 0), 3L)
+  V_i <- as.matrix(interest_cov(A_i))
+  if (!all(is.na(V_i[3L, ])) || !all(is.na(V_i[, 3L])) ||
+      max(abs(V_i[1:2, 1:2] - solve(A_i[1:2, 1:2]))) > 1e-12 ||
+      !all(is.na(as.matrix(interest_cov(matrix(1, 2L, 2L))))) ||
+      !is.na(as.matrix(interest_cov(matrix(0, 1L, 1L)))) ||
+      max(abs(as.matrix(interest_cov(precision)) - expected_covariance)) >
+        1e-12) {
+    stop("Covariance with undetermined parameters is incorrect", call. = FALSE)
+  }
+
+  # info_ll_0 for a joint benchmark/new-event linear model with common
+  # coefficients, two calibration parameters, and two event parameters. The exact
+  # covariances come from the full joint Jacobian after removing redundant columns.
+  source(file.path(tdir, "info_likelihood_0.r"), local = TRUE)
+  joint_model <- function(X_b, X_e) {
+    pc <- new.env(parent = emptyenv())
+    pc$nev <- TRUE; pc$H <- 1L; pc$ntheta0 <- 2L; pc$ncalp <- 2L
+    pc$pbeta <- 3L; pc$ptbeta <- 0L; pc$pvc_1 <- 0L; pc$pvc_2 <- 0L
+    pc$cal_par_names <- c("c1", "c2")
+    pc$tryCatch.W.E <- tryCatch.W.E
+    diagonal <- function(n) list(list((seq_len(n) - 1L) * n + seq_len(n)))
+    n <- c(nrow(X_b), nrow(X_e))
+    pc$h <- list(list(
+      nev = c(FALSE, TRUE), pbeta = 3L, Rh = 1L, nsource = 2L,
+      nsource_groups = 2L, Source_Groups = list(1L, 2L),
+      n = list(n[1L], n[2L]), X = list(list(X_b), list(X_e)), g = "g_lin",
+      cal_par_names = pc$cal_par_names,
+      i = list(list(cov_pairs = diagonal(n[1L])),
+               list(cov_pairs = diagonal(n[2L])))
+    ))
+    pc$gfm <- list(g_lin = function(z, pm) {
+      if (pm$cal) {
+        list(jbeta = pm$X[, 1:3], jcalp = pm$X[, 4:5])
+      } else {
+        list(jbeta = pm$X[, 1:3], jtheta = pm$X[, 4:5])
+      }
+    })
+    opt <- list(theta0 = c(0, 0), calp = c(0, 0), beta = c(0, 0, 0), eps = 0)
+    result <- NULL
+    utils::capture.output(result <- info_ll_0(opt, pc))
+    result
+  }
+  exact_sd <- function(X_b, X_e, drop) {
+    J <- rbind(cbind(X_b, 0, 0), cbind(X_e[, 1:3], 0, 0, X_e[, 4:5]))
+    out <- rep(NA_real_, 7L)
+    use <- setdiff(1:7, drop)
+    scale <- sqrt(colSums(J[, use]^2))
+    J_s <- sweep(J[, use], 2L, scale, "/")
+    out[use] <- sqrt(diag(solve(crossprod(J_s)))) / scale
+    out                                          # beta (3), calp (2), theta0 (2)
+  }
+  check_joint <- function(X_b, X_e, drop, undefined, label) {
+    result <- joint_model(X_b, X_e)
+    expected <- exact_sd(X_b, X_e, drop)[c(6:7, 4:5)]
+    expected[undefined] <- NA_real_
+    actual <- suppressWarnings(sqrt(c(diag(as.matrix(result$II_nev)),
+                                      diag(as.matrix(result$II_calp)))))
+    if (!identical(is.na(actual), is.na(expected)) ||
+        any(abs(actual / expected - 1) > 1e-5, na.rm = TRUE)) {
+      stop(sprintf("Joint information with %s is incorrect (%s; expected %s)",
+                   label, paste(signif(actual, 4), collapse = ", "),
+                   paste(signif(expected, 4), collapse = ", ")), call. = FALSE)
+    }
+  }
+  # Rounding error lets chol() succeed on some singular matrices, so each case is
+  # repeated over many random designs.
+  for (seed in 1:25) {
+    set.seed(seed)
+    X_b <- matrix(rnorm(30L * 5L), 30L) %*% diag(c(1e3, 1, 1e-1, 1e2, 1e-1))
+    X_e <- matrix(rnorm(12L * 5L), 12L) %*% diag(c(1e3, 1, 1e-1, 1e2, 1e-1))
+    X_b[, 5L] <- X_b[, 5L] + 0.1 * X_b[, 2L]
+    X_e[, 5L] <- X_e[, 5L] + 0.1 * X_e[, 2L]
+    check_joint(X_b, X_e, integer(), integer(), "no singular block")
+    X_c <- X_b; X_c[, 4L] <- 1e3 * X_b[, 5L]       # calp not separable
+    check_joint(X_c, X_e, 4L, 3:4, "singular calibration parameters")
+    X_h <- X_e; X_h[, 5L] <- 0                     # second event parameter unknown
+    check_joint(X_b, X_h, 7L, 2L, "an undetermined event parameter")
+    X_s <- X_e; X_s[, 4L] <- 1e3 * X_e[, 5L]       # event parameters not separable
+    check_joint(X_b, X_s, 6L, 1:2, "inseparable event parameters")
+    X_n <- X_b; X_n[, 1L] <- 1e3 * X_b[, 3L]       # collinear forward model terms
+    X_m <- X_e; X_m[, 1L] <- 1e3 * X_e[, 3L]
+    check_joint(X_n, X_m, 1L, integer(), "singular forward model coefficients")
+  }
+
+  # Undefined confidence limits stay undefined through the bound transform, also
+  # when several parameters share a bound type.
+  limits_pc <- new.env(parent = emptyenv())
+  limits_pc$itheta0_bounds <- list(1:2, integer(), integer())
+  limits_pc$theta0_bounds <- matrix(c(1, 2, Inf, Inf), 2L)
+  limits_pc$notExp <- notExp
+  limits_pc$transform <- transform
+  limits <- transform_limits(c(1.5, NA), limits_pc)
+  if (!is.na(limits[2L]) || abs(limits[1L] - (1 + notExp(1.5))) > 1e-12) {
+    stop("Undefined confidence limits are not handled", call. = FALSE)
+  }
+
+  # The conditioning report must not describe an indefinite matrix as
+  # well-conditioned, and must name the offending direction.
+  source(file.path(tdir, "conditioning_report.r"), local = TRUE)
+  report <- function(M) utils::capture.output(
+    report_conditioning(M, param_names = c("W", "HOB")))
+  indefinite <- report(diag(c(23.3, -3.36e-6)))
+  if (any(grepl("well-conditioned", indefinite)) ||
+      !any(grepl("condition number undefined", indefinite)) ||
+      !any(grepl("direction 1 .*HOB \\((-)?1.00\\)", indefinite)) ||
+      !any(grepl("well-conditioned", report(diag(c(30.4, 0.227)))))) {
+    stop("Conditioning report is inconsistent", call. = FALSE)
+  }
+
   message(paste(
     "Calibration, event, bounded, transformed, and singular-nuisance",
     "information assertions passed"

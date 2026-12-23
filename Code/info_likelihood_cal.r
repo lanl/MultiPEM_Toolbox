@@ -620,17 +620,12 @@ info_ll_cal = function(opt, pc)
   # construct global information matrices
   I_pp = forceSymmetric(I_pp)
   Catch = pc$tryCatch.W.E(chol(I_pp))
-  if( is(Catch$value,"Matrix") ){ C_pp = Catch$value
+  if( is(Catch$value,"Matrix") && !singular_info(I_pp) ){
+    II_pp = chol2inv(Catch$value)
   } else {
     cat("I_c(calp) is not positive definite.\n")
-    Catch = pc$tryCatch.W.E(nearPD(I_pp))
-    if( is.list(Catch$value) && is(Catch$value$mat,"Matrix") ){
-      I_pp = Catch$value$mat
-      C_pp = chol(I_pp)
-    } else { C_pp = NULL }
+    II_pp = interest_cov(I_pp)
   }
-  if( !is.null(C_pp) ){ II_pp = chol2inv(C_pp)
-  } else { II_pp = NULL }
   S_pp = I_pp
   if( exists("eiv",where=pc,inherits=FALSE) && pc$eiv ){
     S_ww = I_wc + I_ww
@@ -640,7 +635,8 @@ info_ll_cal = function(opt, pc)
     S_bb = bdiag(I_bb[!sapply(I_bb,is.null)])
     S_bb = forceSymmetric(S_bb)
     Catch = pc$tryCatch.W.E(chol(S_bb))
-    if( is(Catch$value,"Matrix") ){ IS_bb = chol2inv(Catch$value)
+    if( is(Catch$value,"Matrix") && !singular_info(S_bb) ){
+      IS_bb = chol2inv(Catch$value)
     } else {
       cat("I(beta) is not positive definite.\n")
       gi = nuisance_ginv(S_bb)
@@ -660,7 +656,8 @@ info_ll_cal = function(opt, pc)
   if( exists("eiv",where=pc,inherits=FALSE) && pc$eiv ){
     S_ww = forceSymmetric(S_ww)
     Catch = pc$tryCatch.W.E(chol(S_ww))
-    if( is(Catch$value,"Matrix") ){ IS_ww = chol2inv(Catch$value)
+    if( is(Catch$value,"Matrix") && !singular_info(S_ww) ){
+      IS_ww = chol2inv(Catch$value)
     } else {
       if( pc$pbeta > 0 || pc$ptbeta > 0 ){
         cat("Adjusted I(eiv) is not positive definite.\n")
@@ -681,17 +678,12 @@ info_ll_cal = function(opt, pc)
     # drivers via report_optimum_conditioning(); this routine stays purely
     # estimation.)
     Catch = pc$tryCatch.W.E(chol(S_pp))
-    if( is(Catch$value,"Matrix") ){ C_pp = Catch$value
+    if( is(Catch$value,"Matrix") && !singular_info(S_pp) ){
+      II_pp = chol2inv(Catch$value)
     } else {
       cat("Adjusted I(calp) is not positive definite.\n")
-      Catch = pc$tryCatch.W.E(nearPD(S_pp))
-      if( is.list(Catch$value) && is(Catch$value$mat,"Matrix") ){
-        S_pp = Catch$value$mat
-        C_pp = chol(S_pp)
-      } else { C_pp = NULL }
+      II_pp = interest_cov(S_pp)
     }
-    if( !is.null(C_pp) ){ II_pp = chol2inv(C_pp)
-    } else { II_pp = NULL }
   }
   Cmat$II_calp = II_pp
   if( !is.null(II_pp) ){ Cmat$acov_cal = 1 }

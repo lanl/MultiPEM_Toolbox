@@ -35,13 +35,13 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
   # printed SE/CI shows NA rather than a spurious number) and note it once. See
   # the conditioning report (conditioning_report.r) for which directions are the
   # cause.
-  safe_sd = function(v)
+  safe_sd = function(v, note=TRUE)
   {
     v = as.numeric(v)
     bad = !is.finite(v) | v < 0
     out = rep(NA_real_, length(v))
     out[!bad] = sqrt(v[!bad])
-    if( any(bad) ){
+    if( any(bad) && note ){
       print(paste("SE undefined (ill-conditioned information) for ",
                   sum(bad)," parameter(s); see conditioning report.",sep=""))
     }
@@ -178,9 +178,9 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
             if( uq$acov_0 >= 1 ){
               if( iit ){
                 lb_0 = theta0_it -
-                       z_alpha*safe_sd(diag(uq$II_nev_0_it))
+                       z_alpha*safe_sd(diag(uq$II_nev_0_it),note=FALSE)
                 ub_0 = theta0_it +
-                       z_alpha*safe_sd(diag(uq$II_nev_0_it))
+                       z_alpha*safe_sd(diag(uq$II_nev_0_it),note=FALSE)
                 if( exists("itransform",where=pc,inherits=FALSE) ){
                   if( pc$itransform ){
                     bmat = rbind(lb_0,ub_0)
@@ -201,14 +201,14 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
                   }
                 }
                 if( exists("itheta0_bounds",where=pc,inherits=FALSE) ){
-                  lb_0 = pc$transform(lb_0, pc=pc)
-                  ub_0 = pc$transform(ub_0, pc=pc)
+                  lb_0 = transform_limits(lb_0, pc)
+                  ub_0 = transform_limits(ub_0, pc)
                 }
               } else {
                 lb_0 = theta0 -
-                       z_alpha*safe_sd(diag(uq$II_nev_0))
+                       z_alpha*safe_sd(diag(uq$II_nev_0),note=FALSE)
                 ub_0 = theta0 +
-                       z_alpha*safe_sd(diag(uq$II_nev_0))
+                       z_alpha*safe_sd(diag(uq$II_nev_0),note=FALSE)
               }
               print(paste(100*ci[qq],"%: ",
                           "CONFIDENCE INTERVAL FIXED MODEL PARAMETERS:",
@@ -222,9 +222,9 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
             if( uq$acov_0 == 2 ){
               if( iit ){
                 lb = theta0_it -
-                     z_alpha*safe_sd(diag(uq$II_nev_it))
+                     z_alpha*safe_sd(diag(uq$II_nev_it),note=FALSE)
                 ub = theta0_it +
-                     z_alpha*safe_sd(diag(uq$II_nev_it))
+                     z_alpha*safe_sd(diag(uq$II_nev_it),note=FALSE)
                 if( exists("itransform",where=pc,inherits=FALSE) ){
                   if( pc$itransform ){
                     bmat = rbind(lb,ub)
@@ -245,12 +245,12 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
                   }
                 }
                 if( exists("itheta0_bounds",where=pc,inherits=FALSE) ){
-                  lb = pc$transform(lb, pc=pc)
-                  ub = pc$transform(ub, pc=pc)
+                  lb = transform_limits(lb, pc)
+                  ub = transform_limits(ub, pc)
                 }
               } else {
-                lb = theta0 - z_alpha*safe_sd(diag(uq$II_nev))
-                ub = theta0 + z_alpha*safe_sd(diag(uq$II_nev))
+                lb = theta0 - z_alpha*safe_sd(diag(uq$II_nev),note=FALSE)
+                ub = theta0 + z_alpha*safe_sd(diag(uq$II_nev),note=FALSE)
               }
               print(paste(100*ci[qq],"%: ","CONFIDENCE INTERVAL:",
                           sep=""))
@@ -329,8 +329,8 @@ print_ss = function(xfin, pc, ci=NULL, levels=NULL)
         if( !is.null(ci) ){
           for( qq in 1:length(ci) ){
             z_alpha = qnorm((1-ci[qq])/2,lower.tail=FALSE)
-            lb = calp - z_alpha*safe_sd(diag(Sigma_mle$II_calp))
-            ub = calp + z_alpha*safe_sd(diag(Sigma_mle$II_calp))
+            lb = calp - z_alpha*safe_sd(diag(Sigma_mle$II_calp),note=FALSE)
+            ub = calp + z_alpha*safe_sd(diag(Sigma_mle$II_calp),note=FALSE)
             print(paste(100*ci[qq],"%: ","CONFIDENCE INTERVAL:",sep=""))
             cat("\n")
             ci_mat = rbind(lb,ub)

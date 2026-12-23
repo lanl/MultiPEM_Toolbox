@@ -984,6 +984,14 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
                      "or MLE covariance (II_nev_it / II_nev_0_it).",sep=""))
         }
         sdp = sqrt(diag(II_base))
+        # An undefined (NA) variance gives no width for an open, un-clamped
+        # direction; elsewhere the width is not used.
+        undef = !is.finite(sdp)
+        if( any(undef & (open_hi | open_lo)) ){
+          stop(paste("SMC seeding requires finite lb_smc/ub_smc for new-event ",
+                     "parameters with undefined MLE variance.",sep=""))
+        }
+        sdp[undef] = 1
       } else { sdp = sqrt(diag(invH)) }
       ctr = smap$par
       # native-scale uniform draws per component with coverage kv (in SDs) on the

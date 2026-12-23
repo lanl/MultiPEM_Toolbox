@@ -65,9 +65,9 @@ report_conditioning <- function(M, which = c("information", "covariance"),
     cond <- if (length(pos)) max(pos) / min(pos) else Inf
     nneg <- sum(val < -tol * amax)                   # negative = not PD
 
-    # ill-determined directions: smallest eigenvalues for information,
-    # largest for covariance.
-    flagged <- which(abs(val) < tol * amax)
+    # ill-determined directions: smallest eigenvalues for information (including
+    # any negative ones), largest for covariance.
+    flagged <- which(val < tol * amax)
     if (which == "covariance") {
       # for covariance the degenerate directions are the LARGEST variances;
       # flag eigenvalues > (1/tol)*min as the analogue
@@ -76,13 +76,16 @@ report_conditioning <- function(M, which = c("information", "covariance"),
     }
 
     cat(sprintf("\nCONDITIONING [%s] (%s matrix, d=%d)\n", label, which, d))
-    cat(sprintf("  condition number = %.3g; eigenvalue range [%.3g, %.3g]\n",
-                cond, min(val), max(val)))
+    # the condition number is only meaningful for a positive-definite matrix
+    cat(sprintf("  condition number %s; eigenvalue range [%.3g, %.3g]\n",
+                if (nneg > 0) "undefined" else sprintf("= %.3g", cond),
+                min(val), max(val)))
     if (nneg > 0)
       cat(sprintf("  WARNING: %d negative eigenvalue(s) -- matrix is NOT ",
                   nneg), "positive-definite (saddle/!converged MLE-MAP).\n", sep = "")
     if (!length(flagged)) {
-      cat(sprintf("  no directions below tol (%.0e x max); well-conditioned.\n", tol))
+      if (nneg == 0)
+        cat(sprintf("  no directions below tol (%.0e x max); well-conditioned.\n", tol))
       return(invisible(M))
     }
 

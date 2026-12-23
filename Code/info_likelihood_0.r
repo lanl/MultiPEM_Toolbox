@@ -775,45 +775,42 @@ info_ll_0 = function(opt, pc)
   # construct global information matrices
   I_nev_0 = forceSymmetric(I_nev)
   Catch = pc$tryCatch.W.E(chol(I_nev_0))
-  if( is(Catch$value,"Matrix") ){ CI_nev_0 = Catch$value
+  pd_nev_0 = is(Catch$value,"Matrix") && !singular_info(I_nev_0)
+  if( pd_nev_0 ){ II_nev_0 = chol2inv(Catch$value)
   } else {
     cat("I_0(theta_0) is not positive definite.\n")
-    Catch = pc$tryCatch.W.E(nearPD(I_nev_0))
-    if( is.list(Catch$value) && is(Catch$value$mat,"Matrix") ){
-      I_nev_0 = Catch$value$mat
-      CI_nev_0 = chol(I_nev_0)
-    } else { CI_nev_0 = NULL }
+    II_nev_0 = interest_cov(I_nev_0)
   }
-  if( !is.null(CI_nev_0) ){ II_nev_0 = chol2inv(CI_nev_0)
-  } else { II_nev_0 = NULL }
   Cmat$II_nev_0 = II_nev_0
   if( !is.null(II_nev_0) ){ Cmat$acov_0 = 1 }
   if( pc$ncalp > 0 ){
     I_pp = forceSymmetric(I_pp)
     Catch = pc$tryCatch.W.E(chol(I_pp))
-    if( is(Catch$value,"Matrix") ){ C_pp = Catch$value
+    # II_pp: covariance of calp; IE_pp: inverse used to eliminate calp
+    if( is(Catch$value,"Matrix") && !singular_info(I_pp) ){
+      II_pp = chol2inv(Catch$value)
+      IE_pp = II_pp
     } else {
       cat("I_c(calp) is not positive definite.\n")
-      Catch = pc$tryCatch.W.E(nearPD(I_pp))
-      if( is.list(Catch$value) && is(Catch$value$mat,"Matrix") ){
-        I_pp = Catch$value$mat
-        C_pp = chol(I_pp)
-      } else { C_pp = NULL }
+      II_pp = interest_cov(I_pp)
+      gi = nuisance_ginv(I_pp)
+      cat(paste("  ",gi$nnull," null direction(s) excluded from ",
+                "its inverse.\n",sep=""))
+      IE_pp = gi$inv
     }
-    if( !is.null(C_pp) ){ II_pp = chol2inv(C_pp)
-    } else { II_pp = NULL }
   }
   S_00 = I_nev
   if( pc$pbeta > 0 || pc$ptbeta > 0 ){
     S_bb = bdiag(I_bb[!sapply(I_bb,is.null)])
     if( pc$ncalp > 0 ){
       S_bc = do.call(rbind,I_bc)
-      T_bc = S_bc %*% II_pp
+      T_bc = S_bc %*% IE_pp
       S_bb = S_bb - T_bc %*% t(S_bc)
     }
     S_bb = forceSymmetric(S_bb)
     Catch = pc$tryCatch.W.E(chol(S_bb))
-    if( is(Catch$value,"Matrix") ){ IS_bb = chol2inv(Catch$value)
+    if( is(Catch$value,"Matrix") && !singular_info(S_bb) ){
+      IS_bb = chol2inv(Catch$value)
     } else {
       if( pc$ncalp > 0 ){
         cat("Adjusted I(beta) is not positive definite.\n")
@@ -832,13 +829,14 @@ info_ll_0 = function(opt, pc)
       S_ww = I_wc + I_ww
       S_bw = do.call(rbind,I_bw)
       if( pc$ncalp > 0 ){
-        S_ww = S_ww - t(I_pw) %*% II_pp %*% I_pw
+        S_ww = S_ww - t(I_pw) %*% IE_pp %*% I_pw
         S_bw = S_bw - T_bc %*% I_pw
       }
       S_ww = S_ww - t(S_bw) %*% IS_bb %*% S_bw
       S_ww = forceSymmetric(S_ww)
       Catch = pc$tryCatch.W.E(chol(S_ww))
-      if( is(Catch$value,"Matrix") ){ IS_ww = chol2inv(Catch$value)
+      if( is(Catch$value,"Matrix") && !singular_info(S_ww) ){
+        IS_ww = chol2inv(Catch$value)
       } else {
         cat("Adjusted I(eiv) is not positive definite.\n")
         gi = nuisance_ginv(S_ww)
@@ -853,17 +851,12 @@ info_ll_0 = function(opt, pc)
     # drivers via report_optimum_conditioning(); this routine stays purely
     # estimation.)
     Catch = pc$tryCatch.W.E(chol(S_00))
-    if( is(Catch$value,"Matrix") ){ C_00 = Catch$value
+    if( is(Catch$value,"Matrix") && !singular_info(S_00) ){
+      IS_00 = chol2inv(Catch$value)
     } else {
       cat("Adjusted I(theta_0) is not positive definite.\n")
-      Catch = pc$tryCatch.W.E(nearPD(S_00))
-      if( is.list(Catch$value) && is(Catch$value$mat,"Matrix") ){
-        S_00 = Catch$value$mat
-        C_00 = chol(S_00)
-      } else { C_00 = NULL }
+      IS_00 = interest_cov(S_00)
     }
-    if( !is.null(C_00) ){ IS_00 = chol2inv(C_00)
-    } else { IS_00 = NULL }
     if( !is.null(IS_00) ){ Cmat$acov_0 = 2 }
   } else { IS_00 = II_nev_0 }
   Cmat$II_nev = IS_00
@@ -895,22 +888,18 @@ info_ll_0 = function(opt, pc)
   if( iit ){
     I_nev_0_it = forceSymmetric(I_nev_0_it)
     Catch = pc$tryCatch.W.E(chol(I_nev_0_it))
-    if( is(Catch$value,"Matrix") ){ CI_nev_0_it = Catch$value
+    if( is(Catch$value,"Matrix") && !singular_info(I_nev_0_it) ){
+      II_nev_0_it = chol2inv(Catch$value)
     } else {
       cat(paste("I_0(theta_0) (untransformed theta_0) is ",
                 "not positive definite.\n",sep=""))
-      Catch = pc$tryCatch.W.E(nearPD(I_nev_0_it))
-      if( is.list(Catch$value) && is(Catch$value$mat,"Matrix") ){
-        I_nev_0_it = Catch$value$mat
-        CI_nev_0_it = chol(I_nev_0_it)
-      } else { CI_nev_0_it = NULL }
+      II_nev_0_it = interest_cov(I_nev_0_it)
     }
-    if( !is.null(CI_nev_0_it) ){ II_nev_0_it = chol2inv(CI_nev_0_it)
-    } else { II_nev_0_it = NULL }
     Cmat$II_nev_0_it = II_nev_0_it
     I_nev_it = forceSymmetric(I_nev_it)
     Catch = pc$tryCatch.W.E(chol(I_nev_it))
-    if( is(Catch$value,"Matrix") ){ CI_nev_it = Catch$value
+    if( is(Catch$value,"Matrix") && !singular_info(I_nev_it) ){
+      II_nev_it = chol2inv(Catch$value)
     } else {
       if( pc$pbeta == 0 && pc$ptbeta == 0 ){
         cat(paste("I_0(theta_0) (untransformed theta_0) is ",
@@ -919,14 +908,8 @@ info_ll_0 = function(opt, pc)
         cat(paste("Adjusted I(theta_0) (untransformed theta_0) is ",
                   "not positive definite.\n",sep=""))
       }
-      Catch = pc$tryCatch.W.E(nearPD(I_nev_it))
-      if( is.list(Catch$value) && is(Catch$value$mat,"Matrix") ){
-        I_nev_it = Catch$value$mat
-        CI_nev_it = chol(I_nev_it)
-      } else { CI_nev_it = NULL }
+      II_nev_it = interest_cov(I_nev_it)
     }
-    if( !is.null(CI_nev_it) ){ II_nev_it = chol2inv(CI_nev_it)
-    } else { II_nev_it = NULL }
     Cmat$II_nev_it = II_nev_it
   }
 
@@ -939,10 +922,14 @@ info_ll_0 = function(opt, pc)
     if( pc$pbeta > 0 || pc$ptbeta > 0 ){
       S_bb = bdiag(I_bb[!sapply(I_bb,is.null)])
       S_b0 = do.call(rbind,I_b0)
-      S_bb = S_bb - S_b0 %*% II_nev_0 %*% t(S_b0)
+      # theta_0 is eliminated here, so it takes the nuisance-parameter inverse
+      if( pd_nev_0 ){ IE_nev_0 = II_nev_0
+      } else { IE_nev_0 = nuisance_ginv(I_nev_0)$inv }
+      S_bb = S_bb - S_b0 %*% IE_nev_0 %*% t(S_b0)
       S_bb = forceSymmetric(S_bb)
       Catch = pc$tryCatch.W.E(chol(S_bb))
-      if( is(Catch$value,"Matrix") ){ IS_bb = chol2inv(Catch$value)
+      if( is(Catch$value,"Matrix") && !singular_info(S_bb) ){
+        IS_bb = chol2inv(Catch$value)
       } else {
         cat("Adjusted I(beta) is not positive definite.\n")
         gi = nuisance_ginv(S_bb)
@@ -962,7 +949,8 @@ info_ll_0 = function(opt, pc)
     if( exists("eiv",where=pc,inherits=FALSE) && pc$eiv ){
       S_ww = forceSymmetric(S_ww)
       Catch = pc$tryCatch.W.E(chol(S_ww))
-      if( is(Catch$value,"Matrix") ){ IS_ww = chol2inv(Catch$value)
+      if( is(Catch$value,"Matrix") && !singular_info(S_ww) ){
+        IS_ww = chol2inv(Catch$value)
       } else {
         if( pc$pbeta > 0 || pc$ptbeta > 0 ){
           cat("Adjusted I(eiv) is not positive definite.\n")
@@ -983,17 +971,12 @@ info_ll_0 = function(opt, pc)
       # drivers via report_optimum_conditioning(); this routine stays purely
       # estimation.)
       Catch = pc$tryCatch.W.E(chol(S_pp))
-      if( is(Catch$value,"Matrix") ){ C_pp = Catch$value
+      if( is(Catch$value,"Matrix") && !singular_info(S_pp) ){
+        II_pp = chol2inv(Catch$value)
       } else {
         cat("Adjusted I(calp) is not positive definite.\n")
-        Catch = pc$tryCatch.W.E(nearPD(S_pp))
-        if( is.list(Catch$value) && is(Catch$value$mat,"Matrix") ){
-          S_pp = Catch$value$mat
-          C_pp = chol(S_pp)
-        } else { C_pp = NULL }
+        II_pp = interest_cov(S_pp)
       }
-      if( !is.null(C_pp) ){ II_pp = chol2inv(C_pp)
-      } else { II_pp = NULL }
     }
     Cmat$II_calp = II_pp
     if( !is.null(II_pp) ){ Cmat$acov_cal = 1 }
