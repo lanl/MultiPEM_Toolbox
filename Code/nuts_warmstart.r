@@ -46,10 +46,45 @@
 # so the adapted metric is representative. It is still substantially cheaper than
 # the full run -- fewer warmup iterations and no production/sampling phase -- and
 # the full run re-adapts from the seed regardless (quality-neutral).
+#
+# The pilot itself starts from the curvature at the MAP (nuts_map_metric), not
+# from the identity: from the identity, most of its cost is spent in the ~100
+# iterations before the first metric update. The pilot's adaptation windows then
+# replace that starting metric, so the seed passed to the full run is estimated
+# from draws.
 .nuts_pilot_nburn <- 300L    # warmup iterations (ample adaptation windows)
 .nuts_pilot_nsamp <- 0L      # no sampling phase needed (metric read from warmup)
 .nuts_pilot_maxtd <- 10L     # full production tree depth (seed not depth-limited)
 .nuts_pilot_progress <- 300  # seconds between progress lines
+
+#' Starting metric for the pilot: the inverse of the negative Hessian of the
+#' log-posterior at x0 (the MAP), or NULL if it cannot be computed.
+#'
+#' The curvature at the MAP can be nearly zero, or negative, in directions the
+#' data barely determine, where its inverse is meaningless. The variance in every
+#' direction is therefore limited to `max_var`; the default of 1 is the variance
+#' of the identity metric, so no direction starts wider than in a cold start.
+#' @param x0 the MAP.
+#' @param grad gradient of the log-posterior, a function of the parameter vector.
+#' @param max_var largest variance allowed in any direction.
+#' @return d x d inv_M (covariance scale), or NULL.
+nuts_map_metric <- function(x0, grad, max_var = 1) {
+  tryCatch({
+    d <- length(x0)
+    g0 <- as.numeric(grad(x0))
+    H <- matrix(0, d, d)
+    for (i in seq_len(d)) {                      # forward differences
+      h <- 1e-6 * max(1, abs(x0[i]))
+      x <- x0
+      x[i] <- x[i] + h
+      H[, i] <- (as.numeric(grad(x)) - g0) / h
+    }
+    if (!all(is.finite(H))) return(NULL)
+    ev <- eigen(-(H + t(H)) / 2, symmetric = TRUE)
+    M <- ev$vectors %*% (t(ev$vectors) / pmax(ev$values, 1 / max_var))
+    (M + t(M)) / 2
+  }, error = function(e) NULL)
+}
 
 #' Run the throwaway dense pilot and return its adapted dense inv_M (d x d), or
 #' NULL on failure. Reuses the caller's fused evaluator (lpg) when available,
@@ -59,15 +94,19 @@ nuts_pilot_metric <- function(x0, lpg = NULL, f = NULL, grad_f = NULL,
                               use_fused = !is.null(lpg), seed = 1L) {
   tryCatch({
     n_iter <- .nuts_pilot_nburn + .nuts_pilot_nsamp
-    print(paste0("NUTS pilot: ", n_iter, " iterations."))
+    M0 <- nuts_map_metric(x0, if (use_fused) function(x) lpg(x)$grad else grad_f)
+    print(paste0("NUTS pilot: ", n_iter, " iterations, starting from ",
+                 if (is.null(M0)) "the identity metric"
+                 else "the curvature at the MAP", "."))
     if (use_fused) {
       fit <- NUTS(x0, fg = lpg, n_iter = n_iter, warmup = .nuts_pilot_nburn,
-                  metric = "dense", max_treedepth = .nuts_pilot_maxtd,
-                  seed = seed, diagnostics = TRUE, verbose = FALSE,
+                  metric = "dense", M_init = M0,
+                  max_treedepth = .nuts_pilot_maxtd, seed = seed,
+                  diagnostics = TRUE, verbose = FALSE,
                   progress = .nuts_pilot_progress)
     } else {
       fit <- NUTS(x0, f = f, grad_f = grad_f, n_iter = n_iter,
-                  warmup = .nuts_pilot_nburn, metric = "dense",
+                  warmup = .nuts_pilot_nburn, metric = "dense", M_init = M0,
                   max_treedepth = .nuts_pilot_maxtd, seed = seed,
                   diagnostics = TRUE, verbose = FALSE,
                   progress = .nuts_pilot_progress)

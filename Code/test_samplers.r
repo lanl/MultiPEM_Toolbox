@@ -109,7 +109,26 @@ local({
   }
   message("Fixed-seed FME, RAM, and NUTS backend checks passed")
 
-  # NUTS warm start. A pilot recovers the shape of a badly scaled target.
+  # NUTS warm start. The pilot's starting metric is the exact covariance of a
+  # Gaussian target where that is below the limit, and never exceeds the limit,
+  # including in flat and negative-curvature directions.
+  gaussian <- nuts_map_metric(target_mean, gradient_target, max_var = 10)
+  if (max(abs(gaussian - target_covariance)) > 1e-6) {
+    stop("Pilot starting metric is not the inverse curvature", call. = FALSE)
+  }
+  curvature <- c(4, 0, -2)
+  limited <- nuts_map_metric(c(0, 0, 0), function(value) -curvature * value)
+  if (max(abs(limited - diag(c(0.25, 1, 1)))) > 1e-6) {
+    stop("Pilot starting metric does not limit weak directions", call. = FALSE)
+  }
+  if (!is.null(nuts_map_metric(c(0, 0), function(value) c(NaN, 0))) ||
+      !is.null(nuts_map_metric(c(0, 0), function(value) stop("no gradient")))) {
+    stop("Pilot starting metric was built from an unusable gradient",
+         call. = FALSE)
+  }
+
+  # A pilot recovers the shape of a badly scaled target, and still runs when no
+  # starting metric is available.
   scales <- c(0.05, 5)
   scaled_target <- function(value) {
     list(logp = -0.5 * sum((value / scales)^2), grad = -value / scales^2)
@@ -124,6 +143,15 @@ local({
   ratio <- sqrt(diag(adapted)) / scales
   if (any(ratio < 0.6 | ratio > 1.6)) {
     stop("NUTS pilot did not recover the target scales", call. = FALSE)
+  }
+  calls <- 0
+  cold <- pilot(function(value) {
+    calls <<- calls + 1
+    if (calls == 1) stop("first evaluation fails")
+    fused_target(value)
+  })
+  if (is.null(cold) || !all(is.finite(cold))) {
+    stop("NUTS pilot did not fall back to a cold start", call. = FALSE)
   }
 
   # Only an adapted metric is saved or loaded.

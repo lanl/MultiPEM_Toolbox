@@ -96,7 +96,7 @@ run_application_backend <- function(source_case, backend, label, metric_dim)
   patch_advanced_runfiles(case_dir, bayes = TRUE, backend = backend)
   if (backend == "NUTS") {
     # Without a saved metric, NUTS warm-start runs a fixed-size pilot whose cost
-    # does not depend on nburn/nmcmc (tens of minutes for this calibration).
+    # does not depend on nburn/nmcmc (several minutes for this calibration).
     # A supplied metric.RData selects the saved-metric path instead; the event
     # stage has no metric_0.RData, so it still runs its (small) pilot. Metric
     # files left in the source case by an earlier NUTS run are not used.
