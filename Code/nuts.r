@@ -94,6 +94,8 @@ if (!exists("compile_nuts_core")) {
 #' @param diagnostics If TRUE, return a list with the trace plus per-iteration
 #'                diagnostics; otherwise return just the post-warmup trace matrix.
 #' @param verbose Print adaptation progress.
+#' @param progress Optional number of seconds between progress lines (iteration,
+#'                gradient evaluations, elapsed time). NULL (default) prints none.
 #' @return A matrix (post-warmup draws x parameters), or a list if diagnostics.
 NUTS <- function(theta, f = NULL, grad_f = NULL, n_iter,
                  warmup = floor(n_iter / 2),
@@ -103,7 +105,8 @@ NUTS <- function(theta, f = NULL, grad_f = NULL, n_iter,
                  numeric_grad = c("richardson", "simple", "none"),
                  backend = c("callback", "xptr", "fused"),
                  f_ptr = NULL, g_ptr = NULL, fg = NULL,
-                 seed = NULL, diagnostics = FALSE, verbose = TRUE) {
+                 seed = NULL, diagnostics = FALSE, verbose = TRUE,
+                 progress = NULL) {
 
   numeric_grad <- match.arg(numeric_grad)
   # A supplied dense mass matrix (fixed M_dense or warm-start M_init) implies
@@ -237,6 +240,7 @@ NUTS <- function(theta, f = NULL, grad_f = NULL, n_iter,
   eps_used <- numeric(n_iter)
 
   cur <- theta
+  t_start <- t_print <- proc.time()[["elapsed"]]
   for (it in seq_len(n_iter)) {
     in_warmup <- it <= warmup
     eps_it <- if (in_warmup) da$eps else da$eps_bar
@@ -251,6 +255,15 @@ NUTS <- function(theta, f = NULL, grad_f = NULL, n_iter,
     divergent[it] <- isTRUE(step$divergent)
     energy[it] <- step$energy
     eps_used[it] <- eps_it
+    if (!is.null(progress)) {
+      t_now <- proc.time()[["elapsed"]]
+      if (t_now - t_print >= progress) {
+        cat(sprintf("  iteration %d of %d; %.0f gradient evaluations; %.0f min\n",
+                    it, n_iter, sum(n_leapfrog[seq_len(it)]),
+                    (t_now - t_start) / 60))
+        t_print <- t_now
+      }
+    }
 
     if (in_warmup) {
       # Step-size dual averaging every warmup iteration.

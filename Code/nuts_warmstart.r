@@ -15,8 +15,8 @@
 #   "pilot"       - always run a dense NUTS pilot to estimate the seed covariance.
 #   "none"        - cold start from the identity metric (legacy behavior).
 #   "<file path>" - load a specific saved adapted metric file.
-# A missing / wrong-dimension / unreadable file WARNS and falls back to "pilot"
-# (never aborts a multi-day run).
+# A missing / wrong-dimension / unreadable / never-adapted (identity) file WARNS
+# and falls back to "pilot" (never aborts a multi-day run).
 #
 # Each stack uses its own saved-metric file name (calibration: metric.RData;
 # event analysis / runMPEM_0.r: metric_0.RData) to avoid cross-stack confusion.
@@ -49,6 +49,7 @@
 .nuts_pilot_nburn <- 300L    # warmup iterations (ample adaptation windows)
 .nuts_pilot_nsamp <- 0L      # no sampling phase needed (metric read from warmup)
 .nuts_pilot_maxtd <- 10L     # full production tree depth (seed not depth-limited)
+.nuts_pilot_progress <- 300  # seconds between progress lines
 
 #' Run the throwaway dense pilot and return its adapted dense inv_M (d x d), or
 #' NULL on failure. Reuses the caller's fused evaluator (lpg) when available,
@@ -58,15 +59,18 @@ nuts_pilot_metric <- function(x0, lpg = NULL, f = NULL, grad_f = NULL,
                               use_fused = !is.null(lpg), seed = 1L) {
   tryCatch({
     n_iter <- .nuts_pilot_nburn + .nuts_pilot_nsamp
+    print(paste0("NUTS pilot: ", n_iter, " iterations."))
     if (use_fused) {
       fit <- NUTS(x0, fg = lpg, n_iter = n_iter, warmup = .nuts_pilot_nburn,
                   metric = "dense", max_treedepth = .nuts_pilot_maxtd,
-                  seed = seed, diagnostics = TRUE, verbose = FALSE)
+                  seed = seed, diagnostics = TRUE, verbose = FALSE,
+                  progress = .nuts_pilot_progress)
     } else {
       fit <- NUTS(x0, f = f, grad_f = grad_f, n_iter = n_iter,
                   warmup = .nuts_pilot_nburn, metric = "dense",
                   max_treedepth = .nuts_pilot_maxtd, seed = seed,
-                  diagnostics = TRUE, verbose = FALSE)
+                  diagnostics = TRUE, verbose = FALSE,
+                  progress = .nuts_pilot_progress)
     }
     M <- as.matrix(fit$inv_M)
     if (!all(is.finite(M)) || nrow(M) != length(x0)) return(NULL)
@@ -104,6 +108,11 @@ load_nuts_metric <- function(path, d) {
                       nrow(M), ncol(M), d), call. = FALSE)
       return(NULL)
     }
+    if (all(M == diag(d))) {
+      warning("nuts_warmstart: the metric in ", path, " is the identity (it was ",
+              "never adapted) -- falling back to pilot.", call. = FALSE)
+      return(NULL)
+    }
     prov <- if (!is.null(obj$provenance)) obj$provenance else "unknown"
     print(paste0("NUTS warm-start: seeding from saved metric (", prov,
                  "), dim ", d))
@@ -115,13 +124,22 @@ load_nuts_metric <- function(path, d) {
   })
 }
 
-#' Save an adapted dense metric for reuse as a future warm-start seed.
+#' Save an adapted dense metric for reuse as a future warm-start seed. "auto" uses
+#' a saved metric INSTEAD of the pilot, so one is saved only if it was adapted over
+#' at least as many warmup iterations as the pilot uses; otherwise any existing
+#' file is left as it is.
 #' @param inv_M d x d adapted covariance-scale metric.
+#' @param warmup warmup iterations of the run that produced inv_M.
 #' @param path destination .RData (default "./metric.RData").
 #' @param imcmc sampler label; provenance a free-text tag (e.g. case dir + date).
-save_nuts_metric <- function(inv_M, path = "./metric.RData",
+save_nuts_metric <- function(inv_M, warmup, path = "./metric.RData",
                              imcmc = "NUTS", provenance = "") {
   tryCatch({
+    if (warmup < .nuts_pilot_nburn) {
+      print(paste0("NUTS adapted metric not saved: ", warmup, " warmup iterations ",
+                   "are too few (at least ", .nuts_pilot_nburn, " needed)."))
+      return(invisible(FALSE))
+    }
     M <- as.matrix(inv_M)
     nuts_metric_save <- list(inv_M = (M + t(M)) / 2, dim = nrow(M),
                              imcmc = imcmc, provenance = provenance)

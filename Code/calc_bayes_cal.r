@@ -71,8 +71,8 @@ calc_bayes_cal = function(p_cal,gdir,adir,nst=10,nburn=10000,
   #     (near-zero cost), else runs a pilot; "pilot" always runs the pilot;
   #     "none" cold-starts from the identity; an explicit file path loads that
   #     metric (falling back to pilot if missing/wrong-dimension). Only used
-  #     when imcmc == "NUTS" and nuts_metric == "dense". Each run auto-saves its
-  #     adapted metric to ./metric.RData for future reuse.
+  #     when imcmc == "NUTS" and nuts_metric == "dense". A run with
+  #     enough warmup auto-saves its adapted metric to ./metric.RData for reuse.
 
   #
   # END FUNCTION INPUTS
@@ -723,7 +723,7 @@ calc_bayes_cal = function(p_cal,gdir,adir,nst=10,nburn=10000,
         Ms = Ms[sapply(Ms, function(m) is.matrix(m) && nrow(m)==ncol(mpi))]
         if( length(Ms) > 0 ){
           Mbar = Reduce(`+`, Ms) / length(Ms)
-          save_nuts_metric(Mbar, path="./metric.RData", imcmc="NUTS",
+          save_nuts_metric(Mbar, nburn, path="./metric.RData", imcmc="NUTS",
                            provenance=paste0(basename(getwd())))
         }
       }, error=function(e)

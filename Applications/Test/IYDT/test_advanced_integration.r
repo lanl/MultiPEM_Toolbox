@@ -97,12 +97,12 @@ run_application_backend <- function(source_case, backend, label, metric_dim)
   if (backend == "NUTS") {
     # Without a saved metric, NUTS warm-start runs a fixed-size pilot whose cost
     # does not depend on nburn/nmcmc (tens of minutes for this calibration).
-    # An identity metric.RData selects the saved-metric path instead; the event
+    # A supplied metric.RData selects the saved-metric path instead; the event
     # stage has no metric_0.RData, so it still runs its (small) pilot. Metric
     # files left in the source case by an earlier NUTS run are not used.
     unlink(file.path(case_dir, c("metric.RData", "metric_0.RData")))
-    nuts_metric_save <- list(inv_M = diag(metric_dim),
-                             provenance = "test identity seed")
+    nuts_metric_save <- list(inv_M = diag(0.5, metric_dim),
+                             provenance = "test seed")
     save(nuts_metric_save, file = file.path(case_dir, "metric.RData"))
   }
 
@@ -150,6 +150,12 @@ run_application_backend <- function(source_case, backend, label, metric_dim)
   }
   if (any(grepl("pilot failed|warm-start skipped", transcripts))) {
     stop(sprintf("%s NUTS warm-start failed", label), call. = FALSE)
+  }
+  # This run's warmup is too short to adapt a metric, so none may be saved.
+  if (backend == "NUTS" && (file.exists("metric_0.RData") ||
+      sum(grepl("adapted metric not saved", transcripts, fixed = TRUE)) != 2L)) {
+    stop(sprintf("%s saved a NUTS metric that was not adapted", label),
+         call. = FALSE)
   }
   message(sprintf("%s real-application %s calibration/event workflow passed",
                   label, backend))

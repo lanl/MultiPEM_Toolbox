@@ -8,6 +8,7 @@ local({
 
   source(file.path(tdir, "helpers.r"), local = TRUE)
   source(file.path(tdir, "nuts.r"), local = TRUE)
+  source(file.path(tdir, "nuts_warmstart.r"), local = TRUE)
   compile_nuts_core(file.path(tdir, "nuts_core.cpp"))
 
   target_mean <- c(0.75, -1.25)
@@ -107,4 +108,36 @@ local({
     stop("NUTS returned invalid post-warmup diagnostics", call. = FALSE)
   }
   message("Fixed-seed FME, RAM, and NUTS backend checks passed")
+
+  # NUTS warm start. A pilot recovers the shape of a badly scaled target.
+  scales <- c(0.05, 5)
+  scaled_target <- function(value) {
+    list(logp = -0.5 * sum((value / scales)^2), grad = -value / scales^2)
+  }
+  pilot <- function(target) {
+    metric <- NULL
+    utils::capture.output(metric <- nuts_pilot_metric(c(0, 0), lpg = target,
+                                                      seed = 417))
+    metric
+  }
+  adapted <- pilot(scaled_target)
+  ratio <- sqrt(diag(adapted)) / scales
+  if (any(ratio < 0.6 | ratio > 1.6)) {
+    stop("NUTS pilot did not recover the target scales", call. = FALSE)
+  }
+
+  # Only an adapted metric is saved or loaded.
+  metric_path <- tempfile(fileext = ".RData")
+  utils::capture.output({
+    save_nuts_metric(adapted, 300, path = metric_path)
+    save_nuts_metric(diag(2), 3, path = metric_path)
+    kept <- load_nuts_metric(metric_path, 2)
+    save_nuts_metric(diag(2), 300, path = metric_path)
+    rejected <- suppressWarnings(load_nuts_metric(metric_path, 2))
+  })
+  unlink(metric_path)
+  if (!isTRUE(all.equal(kept, adapted)) || !is.null(rejected)) {
+    stop("NUTS saved-metric rules are not enforced", call. = FALSE)
+  }
+  message("NUTS warm-start checks passed")
 })

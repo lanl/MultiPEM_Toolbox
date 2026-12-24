@@ -80,8 +80,9 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
   #     speedup). "auto" (default) uses ./metric_0.RData if present, else runs a
   #     pilot; "pilot" always runs the pilot; "none" cold-starts; a file path
   #     loads that metric (falling back to pilot if missing/wrong-dim). Applies
-  #     to the single-target (nimp==1) NUTS path; auto-saves ./metric_0.RData
-  #     (distinct from the calibration stack's metric.RData) for reuse.
+  #     to the single-target (nimp==1) NUTS path; a run with enough warmup
+  #     auto-saves ./metric_0.RData (distinct from the calibration stack's
+  #     metric.RData) for reuse.
 
   #
   # END FUNCTION INPUTS
@@ -799,7 +800,7 @@ calc_bayes_0 = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
           Ms = Ms[sapply(Ms, function(m) is.matrix(m) && nrow(m)==ncol(mpi))]
           if( length(Ms) > 0 ){
             Mbar = Reduce(`+`, Ms) / length(Ms)
-            save_nuts_metric(Mbar, path="./metric_0.RData", imcmc="NUTS",
+            save_nuts_metric(Mbar, nburn, path="./metric_0.RData", imcmc="NUTS",
                              provenance=paste0(basename(getwd())))
           }
         }, error=function(e)
