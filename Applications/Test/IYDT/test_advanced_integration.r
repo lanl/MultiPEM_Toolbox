@@ -60,7 +60,33 @@ assert_numeric_equal <- function(left, right, label, tolerance = 1e-8)
   invisible(error)
 }
 
-run_application_backend <- function(source_case, backend, label)
+assert_fused_matches <- function(pc, stage, label)
+{
+  # NUTS samples through the fused value+gradient evaluator, not through
+  # lpost/glpost, so compare the two away from the mode (where grad ~ 0).
+  code_dir <- file.path("..", "..", "..", "Code")
+  env <- new.env(parent = globalenv())
+  sys.source(file.path(code_dir, "native_scale.r"), env)
+  sys.source(file.path(code_dir, paste0("fused_likelihood_", stage, ".r")), env)
+  if (stage == "cal") {
+    pc$llg_cal <- env$make_llg_cal(code_dir)
+    pc$llg_full <- env$llg_full
+    point <- pc$est$map$opt * 1.01 + 0.01
+    fused <- env$lpg_full(point, pc)
+    value <- pc$lpost_full(point, pc)
+    gradient <- pc$glpost_full(point, pc)
+  } else {
+    pc$llg_0 <- env$make_llg_0(code_dir)
+    point <- pc$est$map_0$opt * 1.01 + 0.01
+    fused <- env$lpg_0(point, pc)
+    value <- pc$lpost_0(point, pc)
+    gradient <- pc$glpost_0(point, pc)
+  }
+  assert_numeric_equal(fused$logp, value, paste(label, stage, "fused value"))
+  assert_numeric_equal(fused$grad, gradient, paste(label, stage, "fused gradient"))
+}
+
+run_application_backend <- function(source_case, backend, label, metric_dim)
 {
   backend <- match.arg(backend, c("RAM", "NUTS"))
   case_dir <- file.path(dirname(source_case),
@@ -68,6 +94,17 @@ run_application_backend <- function(source_case, backend, label)
   copy_case_tree(source_case, case_dir)
   on.exit(unlink(case_dir, recursive = TRUE, force = TRUE), add = TRUE)
   patch_advanced_runfiles(case_dir, bayes = TRUE, backend = backend)
+  if (backend == "NUTS") {
+    # Without a saved metric, NUTS warm-start runs a fixed-size pilot whose cost
+    # does not depend on nburn/nmcmc (tens of minutes for this calibration).
+    # An identity metric.RData selects the saved-metric path instead; the event
+    # stage has no metric_0.RData, so it still runs its (small) pilot. Metric
+    # files left in the source case by an earlier NUTS run are not used.
+    unlink(file.path(case_dir, c("metric.RData", "metric_0.RData")))
+    nuts_metric_save <- list(inv_M = diag(metric_dim),
+                             provenance = "test identity seed")
+    save(nuts_metric_save, file = file.path(case_dir, "metric.RData"))
+  }
 
   old <- setwd(case_dir)
   on.exit(setwd(old), add = TRUE)
@@ -77,6 +114,7 @@ run_application_backend <- function(source_case, backend, label)
   assert_finite_sample(calibration$est$post$opt,
                        paste(label, backend, "calibration posterior"),
                        minimum_rows = if (backend == "NUTS") 6L else 10L)
+  if (backend == "NUTS") assert_fused_matches(calibration, "cal", label)
   if (!file.copy(".RData", "calibration-pristine.RData", overwrite = TRUE)) {
     stop("could not preserve backend calibration checkpoint", call. = FALSE)
   }
@@ -88,6 +126,7 @@ run_application_backend <- function(source_case, backend, label)
   assert_finite_sample(event$est$post_0$native,
                        paste(label, backend, "event posterior"),
                        minimum_rows = if (backend == "NUTS") 6L else 10L)
+  if (backend == "NUTS") assert_fused_matches(event, "0", label)
   if (!identical(unname(tools::md5sum("calibration-pristine.RData")),
                  pristine_hash)) {
     stop(sprintf("%s changed the pristine backend checkpoint", label),
@@ -103,9 +142,19 @@ run_application_backend <- function(source_case, backend, label)
     stop(sprintf("%s transcripts do not demonstrate the %s backend",
                  label, backend), call. = FALSE)
   }
+  if (backend == "NUTS" &&
+      !(any(grepl("seeding from saved metric", transcripts, fixed = TRUE)) &&
+        any(grepl("no metric_0.RData in run dir", transcripts, fixed = TRUE)))) {
+    stop(sprintf("%s transcripts do not show both NUTS warm-start paths", label),
+         call. = FALSE)
+  }
+  if (any(grepl("pilot failed|warm-start skipped", transcripts))) {
+    stop(sprintf("%s NUTS warm-start failed", label), call. = FALSE)
+  }
   message(sprintf("%s real-application %s calibration/event workflow passed",
                   label, backend))
-  invisible(TRUE)
+  # calibration parameter dimension
+  invisible(ncol(calibration$est$post$opt))
 }
 
 run_parallel_equivalence <- function(source_case, label)
