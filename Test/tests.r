@@ -56,3 +56,8 @@ cat("\n")
 print("***** test_extract_estimates.r *****")
 cat("\n")
 source(paste(tdir,"/test_extract_estimates.r",sep=""),local=TRUE)
+cat("\n")
+
+print("***** test_reference_prior.r *****")
+cat("\n")
+source(paste(tdir,"/test_reference_prior.r",sep=""),local=TRUE)

@@ -253,8 +253,10 @@ glprior = function(x, pc)
           }
           betar = beta[st_beta+(1:pc$h[[hh]]$pbeta[rr])]
           # evaluate gradient for common model parameters (spec-driven index)
-          gr_beta0 = c(gr_beta0,pc$glp[[pc$h[[hh]]$lp_beta$g[rr]]](betar,pc,
-                                                   pc$h[[hh]]$beta_transform))
+          gr_beta0 = c(gr_beta0,
+                       eval_coef_prior(pc$glp[[pc$h[[hh]]$lp_beta$g[rr]]],
+                                       betar,pc,pc$h[[hh]]$beta_transform,
+                                       list(hh=hh,rr=rr,tt=NULL)))
         } else { gr_beta0 = c(gr_beta0,numeric(pc$h[[hh]]$pbeta[rr])) }
       }
       if( ptbeta > 0 ){
@@ -271,8 +273,10 @@ glprior = function(x, pc)
               # evaluate gradient for emplacement condition
               # dependent parameters
               g_betat[[tt]] = c(g_betat[[tt]],
-                                pc$glp[[pc$h[[hh]]$lp_betat[[tt]]$g[rr]]](betatr,pc,
-                                                   pc$h[[hh]]$betat_transform))
+                                eval_coef_prior(
+                                  pc$glp[[pc$h[[hh]]$lp_betat[[tt]]$g[rr]]],
+                                  betatr,pc,pc$h[[hh]]$betat_transform,
+                                  list(hh=hh,rr=rr,tt=tt)))
             } else {
               g_betat[[tt]] = c(g_betat[[tt]],
                                 numeric(pc$h[[hh]]$pbetat[[tt]][rr]))

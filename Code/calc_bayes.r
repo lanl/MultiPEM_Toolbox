@@ -98,6 +98,7 @@ calc_bayes = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
   source(paste(gdir,"/native_scale.r",sep=""),local=TRUE)
   source(paste(gdir,"/extract_estimates.r",sep=""),local=TRUE)
   source(paste(gdir,"/param_labels.r",sep=""),local=TRUE)
+  source(paste(gdir,"/reference_prior.r",sep=""),local=TRUE)
   source(paste(gdir,"/conditioning_report.r",sep=""),local=TRUE)
   source(paste(gdir,"/mcmc_convergence.r",sep=""),local=TRUE)
 
@@ -175,6 +176,10 @@ calc_bayes = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
         }
       }
     }
+    # reference priors: benchmark design of each coefficient block using one
+    p_cal$lp_ref = lp_ref
+    p_cal$lq_ref = lq_ref
+    p_cal = attach_ref_prior(p_cal)
   }
 
   if( exists("nev",where=p_cal,inherits=FALSE) && p_cal$nev && itpr ){
@@ -309,7 +314,7 @@ calc_bayes = function(p_cal,gdir,adir,nst=10,nburn=10000,nmcmc=20000,
     p_cal$ub_optim = ub_optim
   }
   for( ii in 1:nst ){
-    xst = Xst[ii,]
+    xst = ref_start(Xst[ii,],p_cal)
     while( is.infinite(lpost_full(xst, pc=p_cal)) ){
       xst = calc_xst(p_cal,t_cal)
     }

@@ -211,8 +211,9 @@ lprior = function(x, pc)
           betar = beta[st_beta+(1:pc$h[[hh]]$pbeta[rr])]
           # evaluate log-prior for common model parameters (the coefficient-
           # transform spec drives the reparametrized index)
-          lp = lp + pc$flp[[pc$h[[hh]]$lp_beta$f[rr]]](betar,pc,
-                                                   pc$h[[hh]]$beta_transform)
+          lp = lp + eval_coef_prior(pc$flp[[pc$h[[hh]]$lp_beta$f[rr]]],
+                                    betar,pc,pc$h[[hh]]$beta_transform,
+                                    list(hh=hh,rr=rr,tt=NULL))
         }
       }
       if( ptbeta > 0 ){
@@ -228,8 +229,10 @@ lprior = function(x, pc)
                                    (1:pc$h[[hh]]$pbetat[[tt]][rr])]
               # evaluate log-prior for emplacement condition
               # dependent parameters
-              lp = lp + pc$flp[[pc$h[[hh]]$lp_betat[[tt]]$f[rr]]](betatr,pc,
-                                                   pc$h[[hh]]$betat_transform)
+              lp = lp +
+                eval_coef_prior(pc$flp[[pc$h[[hh]]$lp_betat[[tt]]$f[rr]]],
+                                betatr,pc,pc$h[[hh]]$betat_transform,
+                                list(hh=hh,rr=rr,tt=tt))
             }
           }
         }

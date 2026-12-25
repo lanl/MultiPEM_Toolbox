@@ -19,15 +19,13 @@
 ########################################################################
 
 #
-# Seismic log-prior distribution
+# Seismic log-prior distribution: reference prior for the forward model
+# coefficients (see reference_prior.r in the general code directory)
 #  beta   : vector containing all forward model coefficients
 #     p   : list of fixed parameters
+#  spec   : coefficient-transform specification (not used; the
+#           forward model Jacobian accounts for it)
+#  index  : phenomenology, response, and emplacement condition
 #
 
-lp_s <- function(beta,p,spec)
-{
-  # notExp-reparametrized coefficient index driven by the coefficient-transform
-  # spec (betat_transform).
-  idx <- spec[[1]]$idx
-  return(log(p$dnotExp(beta[idx])))
-}
+lp_s <- function(beta,p,spec,index){ p$lp_ref(beta,p,index) }

@@ -20,19 +20,13 @@
 ########################################################################
 
 #
-# Optical log-prior distribution
+# Optical log-prior gradient: reference prior for the forward model
+# coefficients (see reference_prior.r in the general code directory)
 #  beta   : vector containing all forward model coefficients
 #     p   : list of fixed parameters
+#  spec   : coefficient-transform specification (not used; the
+#           forward model Jacobian accounts for it)
+#  index  : phenomenology, response, and emplacement condition
 #
 
-lq_o <- function(beta,p,spec)
-{
-  i1 <- spec[[1]]$idx
-  i2 <- spec[[2]]$idx
-  g <- rep(0,length(beta))
-  t1 <- p$dnotExp(beta[i1])
-  g[i1] <- -t1/p$notExp(beta[i1])+p$d2notExp(beta[i1])/t1
-  t2 <- p$dnotExp(beta[i2])
-  g[i2] <- -t2/p$notExp(beta[i2])+p$d2notExp(beta[i2])/t2
-  return(g)
-}
+lq_o <- function(beta,p,spec,index){ p$lq_ref(beta,p,index) }

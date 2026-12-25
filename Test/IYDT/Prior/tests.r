@@ -5,6 +5,8 @@ tdir <- "../Test"
 source(file.path(adir, "forward.r"), local = TRUE)
 source(file.path(adir, "jacobian.r"), local = TRUE)
 source(file.path(gdir, "transform.r"), local = TRUE)
+source(file.path(gdir, "native_scale.r"), local = TRUE)
+source(file.path(gdir, "reference_prior.r"), local = TRUE)
 source(file.path(adir, "lp_0.r"), local = TRUE)
 source(file.path(adir, "glp_0.r"), local = TRUE)
 source(file.path(adir, "lp_c.r"), local = TRUE)
